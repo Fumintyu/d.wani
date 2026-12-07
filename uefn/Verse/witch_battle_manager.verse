@@ -1,0 +1,243 @@
+# VWP 5人バトル（非公開ファンメイド）用のゲーム管理デバイス
+#
+# 流れ：
+#   1. ロビーで5つのクラスセレクターから1人を選ぶ
+#   2. スタートボタンを押すとアリーナへテレポート
+#   3. 敵ウェーブ（ガードスポナー）を順番に倒す
+#   4. 最後にボス戦 → クリアタイムを表示してゲーム終了
+#
+# 必殺技（スキル入力キーで発動・クールダウンあり）：
+#   0 花譜        … 味方全員を回復
+#   1 理芽        … 周囲の敵に範囲ダメージ
+#   2 春猿火      … 自分を加速（ムーブメントモジュレーター）
+#   3 ヰ世界情緒  … 味方全員にシールド付与
+#   4 幸祜        … 一定時間姿を消す
+
+using { /Fortnite.com/Devices }
+using { /Fortnite.com/Characters }
+using { /Verse.org/Simulation }
+using { /UnrealEngine.com/Temporary/Diagnostics }
+using { /UnrealEngine.com/Temporary/SpatialMath }
+
+# 文字列を画面表示用のメッセージに変換
+WitchMsg<localizes>(Text:string):message = "{Text}"
+
+witch_battle_manager := class(creative_device):
+
+    # ---------- エディタで設定する項目 ----------
+
+    # クラス&チームセレクター（順番：花譜, 理芽, 春猿火, ヰ世界情緒, 幸祜）
+    @editable
+    ClassSelectors : []class_and_team_selector_device = array{}
+
+    # ゲーム開始ボタン
+    @editable
+    StartButton : button_device = button_device{}
+
+    # アリーナへのテレポーター
+    @editable
+    ArenaTeleporter : teleporter_device = teleporter_device{}
+
+    # 各ウェーブのガードスポナー（ウェーブ1, 2, 3 ...）
+    @editable
+    WaveSpawners : []guard_spawner_device = array{}
+
+    # 各ウェーブで倒す敵の数（WaveSpawners と同じ順番・同じ数にする）
+    @editable
+    WaveEnemyCounts : []int = array{3, 5, 8}
+
+    # ボス用のガードスポナー（スポーン数1）
+    @editable
+    BossSpawner : guard_spawner_device = guard_spawner_device{}
+
+    # 必殺技を発動する入力トリガー
+    @editable
+    SkillInput : input_trigger_device = input_trigger_device{}
+
+    # 春猿火の加速用ムーブメントモジュレーター
+    @editable
+    SpeedModulator : movement_modulator_device = movement_modulator_device{}
+
+    # メッセージ表示用のHUDメッセージデバイス
+    @editable
+    Hud : hud_message_device = hud_message_device{}
+
+    # クリア時に起動するゲーム終了デバイス
+    @editable
+    EndGame : end_game_device = end_game_device{}
+
+    # 必殺技の調整値
+    @editable
+    SkillCooldown : float = 15.0
+    @editable
+    HealAmount : float = 50.0
+    @editable
+    BlastDamage : float = 80.0
+    @editable
+    BlastRadius : float = 800.0   # cm（約8m）
+    @editable
+    ShieldAmount : float = 50.0
+    @editable
+    StealthSeconds : float = 5.0
+
+    # ---------- 内部の状態 ----------
+
+    var PlayerClass : [agent]int = map{}
+    var LastSkillTime : [agent]float = map{}
+    var Guards : []agent = array{}
+    var EnemiesRemaining : int = 0
+    var GameStarted : logic = false
+
+    ClassNames : []string = array{"花譜", "理芽", "春猿火", "ヰ世界情緒", "幸祜"}
+
+    # ---------- 開始 ----------
+
+    OnBegin<override>()<suspends>:void =
+        # クラス選択の監視
+        for (Index -> Selector : ClassSelectors):
+            spawn{ WatchClassSelector(Selector, Index) }
+
+        # 敵の出現・撃破を監視
+        for (Spawner : WaveSpawners):
+            Spawner.SpawnedEvent.Subscribe(OnGuardSpawned)
+            Spawner.EliminatedEvent.Subscribe(OnGuardEliminated)
+        BossSpawner.SpawnedEvent.Subscribe(OnGuardSpawned)
+        BossSpawner.EliminatedEvent.Subscribe(OnGuardEliminated)
+
+        # 必殺技の入力
+        SkillInput.PressedEvent.Subscribe(OnSkillPressed)
+
+        ShowAll("キャラを選んで、スタートボタンを押してね")
+
+        # スタートボタンを待つ
+        StartButton.InteractedWithEvent.Await()
+        set GameStarted = true
+        StartTime := GetSimulationElapsedTime()
+
+        for (Player : GetPlayspace().GetPlayers()):
+            ArenaTeleporter.Teleport(Player)
+
+        # ウェーブ戦
+        for (Index -> Spawner : WaveSpawners, Count := WaveEnemyCounts[Index]):
+            ShowAll("WAVE {Index + 1} 開始！")
+            Sleep(2.0)
+            RunWave(Spawner, Count)
+            ShowAll("WAVE {Index + 1} クリア！")
+            Sleep(3.0)
+
+        # ボス戦
+        ShowAll("BOSS 出現！")
+        Sleep(2.0)
+        RunWave(BossSpawner, 1)
+
+        # クリア
+        ClearTime := GetSimulationElapsedTime() - StartTime
+        if (Seconds := Floor[ClearTime], Min := Quotient[Seconds, 60], Sec := Mod[Seconds, 60]):
+            ShowAll("ALL CLEAR!  タイム {Min}分{Sec}秒")
+        else:
+            ShowAll("ALL CLEAR!")
+        Sleep(5.0)
+
+        if (FirstPlayer := GetPlayspace().GetPlayers()[0]):
+            EndGame.Activate(FirstPlayer)
+
+    # ---------- ウェーブ ----------
+
+    RunWave(Spawner:guard_spawner_device, Count:int)<suspends>:void =
+        set EnemiesRemaining = Count
+        set Guards = array{}
+        Spawner.Enable()
+        loop:
+            if (EnemiesRemaining <= 0):
+                break
+            Sleep(0.25)
+        Spawner.Disable()
+
+    OnGuardSpawned(Guard:agent):void =
+        set Guards += array{Guard}
+
+    OnGuardEliminated(Result:device_ai_interaction_result):void =
+        set EnemiesRemaining -= 1
+
+    # ---------- クラス選択 ----------
+
+    WatchClassSelector(Selector:class_and_team_selector_device, Index:int)<suspends>:void =
+        loop:
+            Agent := Selector.ClassSwitchedEvent.Await()
+            if (set PlayerClass[Agent] = Index) {}
+            if (Name := ClassNames[Index]):
+                ShowTo(Agent, "{Name} を選択！")
+
+    # ---------- 必殺技 ----------
+
+    OnSkillPressed(Agent:agent):void =
+        if (ClassIndex := PlayerClass[Agent]):
+            Now := GetSimulationElapsedTime()
+            var Last : float = -1000.0
+            if (L := LastSkillTime[Agent]):
+                set Last = L
+            Wait := SkillCooldown - (Now - Last)
+            if (Wait > 0.0):
+                if (Sec := Ceil[Wait]):
+                    ShowTo(Agent, "必殺技はあと {Sec} 秒")
+            else:
+                if (set LastSkillTime[Agent] = Now) {}
+                UseSkill(Agent, ClassIndex)
+        else:
+            ShowTo(Agent, "先にキャラを選んでね")
+
+    UseSkill(Agent:agent, ClassIndex:int):void =
+        case (ClassIndex):
+            0 => HealTeam(Agent)
+            1 => AreaBlast(Agent)
+            2 => SpeedUp(Agent)
+            3 => ShieldTeam(Agent)
+            4 => spawn{ Stealth(Agent) }
+            _ => Print("未設定のクラス")
+
+    # 花譜：味方全員を回復
+    HealTeam(Agent:agent):void =
+        for (Player : GetPlayspace().GetPlayers(), Char := Player.GetFortCharacter[]):
+            Char.Heal(HealAmount)
+        ShowAll("花譜：みんなを回復！")
+
+    # 理芽：周囲の敵に範囲ダメージ
+    AreaBlast(Agent:agent):void =
+        if (Char := Agent.GetFortCharacter[]):
+            Center := Char.GetTransform().Translation
+            var Hits : int = 0
+            for (Guard : Guards, GuardChar := Guard.GetFortCharacter[], GuardChar.IsActive[]):
+                if (Distance(Center, GuardChar.GetTransform().Translation) <= BlastRadius):
+                    GuardChar.Damage(BlastDamage)
+                    set Hits += 1
+            ShowTo(Agent, "理芽：範囲攻撃！ {Hits}体にヒット")
+
+    # 春猿火：自分を加速
+    SpeedUp(Agent:agent):void =
+        SpeedModulator.Activate(Agent)
+        ShowTo(Agent, "春猿火：スピードアップ！")
+
+    # ヰ世界情緒：味方全員にシールド
+    ShieldTeam(Agent:agent):void =
+        for (Player : GetPlayspace().GetPlayers(), Char := Player.GetFortCharacter[]):
+            Char.SetShield(Char.GetShield() + ShieldAmount)
+        ShowAll("ヰ世界情緒：みんなにシールド！")
+
+    # 幸祜：一定時間姿を消す
+    Stealth(Agent:agent)<suspends>:void =
+        if (Char := Agent.GetFortCharacter[]):
+            Char.Hide()
+            ShowTo(Agent, "幸祜：姿を消した…")
+            Sleep(StealthSeconds)
+            if (Char.IsActive[]):
+                Char.Show()
+
+    # ---------- 表示 ----------
+
+    ShowAll(Text:string):void =
+        Hud.SetText(WitchMsg(Text))
+        Hud.Show()
+
+    ShowTo(Agent:agent, Text:string):void =
+        Hud.SetText(WitchMsg(Text))
+        Hud.Show(Agent)
