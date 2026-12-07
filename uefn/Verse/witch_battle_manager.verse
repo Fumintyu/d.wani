@@ -18,6 +18,8 @@ using { /Fortnite.com/Characters }
 using { /Verse.org/Simulation }
 using { /UnrealEngine.com/Temporary/Diagnostics }
 using { /UnrealEngine.com/Temporary/SpatialMath }
+using { /UnrealEngine.com/Characters/Cosmetics/Outfits }
+using { /Verse.org/SceneGraph }
 
 # 文字列を画面表示用のメッセージに変換
 WitchMsg<localizes>(Text:string):message = "{Text}"
@@ -85,6 +87,7 @@ witch_battle_manager := class(creative_device):
     var PlayerClass : [agent]int = map{}
     var LastSkillTime : [agent]float = map{}
     var Guards : []agent = array{}
+    var RespawnWatched : [agent]logic = map{}
     var EnemiesRemaining : int = 0
     var GameStarted : logic = false
 
@@ -165,8 +168,44 @@ witch_battle_manager := class(creative_device):
         loop:
             Agent := Selector.ClassSwitchedEvent.Await()
             if (set PlayerClass[Agent] = Index) {}
+            ApplyOutfit(Agent, Index)
+            # 復活すると衣装が元に戻るので、復活のたびに着せ直す
+            if (not RespawnWatched[Agent]):
+                if (set RespawnWatched[Agent] = true) {}
+                spawn{ WatchRespawn(Agent) }
             if (Name := ClassNames[Index]):
                 ShowTo(Agent, "{Name} を選択！")
+
+    # ---------- 衣装 ----------
+
+    # 選んだキャラの衣装（witch_outfits.verse の WitchOutfits）を着せる
+    ApplyOutfit(Agent:agent, ClassIndex:int):void =
+        if:
+            Outfit := WitchOutfits[ClassIndex]
+            Char := Agent.GetFortCharacter[]
+            CharEntity := Char.GetEntity[]
+            Loadout := CharEntity.GetComponent[fort_cosmetic_loadout_component]
+        then:
+            Loadout.SetCosmetic(OutfitCosmeticCategory, Outfit)
+
+    # やられて復活したら、選んでいるキャラの衣装を着せ直す
+    WatchRespawn(Agent:agent)<suspends>:void =
+        loop:
+            if (Player := player[Agent], not Player.IsActive[]):
+                break
+            if (Char := Agent.GetFortCharacter[], Char.IsActive[]):
+                Char.EliminatedEvent().Await()
+                # 復活するまで待つ
+                loop:
+                    Sleep(0.5)
+                    if (Alive := Agent.GetFortCharacter[], Alive.IsActive[]):
+                        break
+                    if (Player := player[Agent], not Player.IsActive[]):
+                        break
+                if (Index := PlayerClass[Agent]):
+                    ApplyOutfit(Agent, Index)
+            else:
+                Sleep(1.0)
 
     # ---------- 必殺技 ----------
 
