@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ワニ博士はいまどこ？｜ワニ博士同好会</title>
+<meta name="description" content="ワニ博士の目撃情報をみんなで集めるページです。見かけたら教えてください。">
+<meta property="og:title" content="ワニ博士はいまどこ？">
+<meta property="og:description" content="ワニ博士の目撃情報をみんなで集めています。">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --bg:#f7f4ea; --card:#ffffff; --ink:#1f2a22; --muted:#6b756d; --line:#e4e0d2;
+    --green:#2e8b57; --green-d:#1f6b42; --green-l:#e3f2e8;
+    --amber:#e8a33d; --amber-l:#fdf1dc; --grey-l:#eeeeea;
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0}
+  body{
+    font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+    background:var(--bg); color:var(--ink); line-height:1.7; font-weight:500;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--green-d)}
+  .wrap{max-width:760px;margin:0 auto;padding:20px 18px 64px}
+
+  header{display:flex;align-items:center;gap:12px;margin:8px 0 18px}
+  .logo{width:52px;height:52px;border-radius:50%;background:var(--green);display:grid;place-items:center;font-size:30px;flex:none;overflow:hidden}
+  .logo img{width:100%;height:100%;object-fit:cover}
+  header h1{font-size:clamp(1.5rem,5vw,2rem);margin:0;line-height:1.2;font-weight:800;letter-spacing:.02em}
+  header p{margin:2px 0 0;color:var(--muted);font-size:.85rem}
+
+  .banner{background:var(--amber-l);border:1px dashed var(--amber);border-radius:12px;padding:10px 14px;font-size:.85rem;margin-bottom:16px}
+
+  /* 現在地カード */
+  .now{background:var(--card);border-radius:var(--radius);padding:22px 22px 20px;box-shadow:0 2px 0 var(--line);border:2px solid var(--line);position:relative}
+  .now.live{border-color:var(--green)}
+  .status{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:.85rem;padding:4px 12px;border-radius:999px;background:var(--grey-l);color:var(--muted)}
+  .live .status{background:var(--green-l);color:var(--green-d)}
+  .recent .status{background:var(--amber-l);color:#9a6210}
+  .dot{width:9px;height:9px;border-radius:50%;background:currentColor}
+  .live .dot{animation:pulse 1.6s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(46,139,87,.5)}70%{box-shadow:0 0 0 10px rgba(46,139,87,0)}100%{box-shadow:0 0 0 0 rgba(46,139,87,0)}}
+  .now .campus{margin:14px 0 0;color:var(--muted);font-size:.95rem;font-weight:700}
+  .now .place{font-size:clamp(1.6rem,6.5vw,2.4rem);font-weight:800;line-height:1.25;margin:2px 0 8px;word-break:break-word}
+  .now .meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:.9rem}
+  .now .comment{margin:12px 0 0;padding:10px 14px;background:var(--bg);border-radius:12px;font-size:.95rem;word-break:break-word}
+  .now .empty{font-size:1.1rem;margin:14px 0 4px}
+  .now .actions{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap}
+
+  .btn{appearance:none;border:0;border-radius:999px;padding:11px 20px;font:inherit;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;font-size:.95rem}
+  .btn-main{background:var(--green);color:#fff}
+  .btn-main:hover{background:var(--green-d)}
+  .btn-sub{background:var(--card);color:var(--green-d);border:2px solid var(--green)}
+  .btn-sm{padding:6px 14px;font-size:.85rem}
+  .btn:disabled{opacity:.5;cursor:default}
+
+  h2{font-size:1.15rem;font-weight:800;margin:34px 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  h2 small{font-weight:500;color:var(--muted);font-size:.8rem}
+
+  /* 地図 */
+  .mapcard{background:var(--card);border:2px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .maptools{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-bottom:2px solid var(--line)}
+  .maptools button{border:2px solid var(--line);background:var(--bg);border-radius:999px;padding:3px 12px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;color:var(--ink)}
+  .maptools button:hover{border-color:var(--green)}
+  #map{height:380px;background:#e8eee6}
+  .mapbox{position:relative}
+  .maperr{position:absolute;left:12px;right:12px;bottom:12px;z-index:1000;background:rgba(255,255,255,.95);border:2px solid var(--amber);border-radius:12px;padding:8px 12px;font-size:.8rem;line-height:1.6;pointer-events:none}  #pickMap{height:260px;border-radius:12px;border:2px solid var(--line);background:#e8eee6}
+  .mapnote{font-size:.78rem;color:var(--muted);padding:8px 12px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);padding:0 12px 10px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
+
+  /* ピン */
+  .pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--green);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);display:grid;place-items:center}
+  .pin span{transform:rotate(45deg);font-size:15px;line-height:1}
+  .pin.today{background:var(--amber)}
+  .pin.old{background:#9aa39c;opacity:.75}
+  .pin.latest{width:42px;height:42px;background:var(--green)}
+  .pin.latest span{font-size:21px}
+  .pin.latest::after{content:"";position:absolute;inset:-3px;border-radius:inherit;animation:pulse 1.6s infinite}
+  .pin.pick{background:#c2410c}
+  .leaflet-div-icon{background:none;border:0}
+  .leaflet-popup-content{font-family:inherit;margin:10px 14px;line-height:1.5}
+  .pop b{display:block;font-size:1rem}
+  .pop .c{color:var(--muted);font-size:.8rem}
+  .pop .m{font-size:.85rem;margin-top:4px}
+  .leaflet-container{font-family:inherit}
+
+  /* キャンパス別 */
+  .campuses{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .cp{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 12px 10px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+  .cp:hover{border-color:var(--green)}
+  .cp b{display:block;font-size:1rem}
+  .cp span{display:block;font-size:.78rem;color:var(--muted)}
+  .cp .n{font-size:1.4rem;font-weight:800;color:var(--green-d);line-height:1.3}
+
+  /* フィルタ */
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .chip{border:2px solid var(--line);background:var(--card);border-radius:999px;padding:4px 14px;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer;color:var(--ink)}
+  .chip[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}
+
+  /* タイムライン */
+  .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .item{background:var(--card);border-radius:14px;padding:12px 16px;border:2px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+  .item.pending{border-style:dashed;opacity:.8}
+  .item .ago{grid-row:span 2;font-weight:800;color:var(--green-d);font-size:.85rem;min-width:4.6em;padding-top:2px}
+  .item .where{font-weight:800;word-break:break-word}
+  .item .where em{font-style:normal;color:var(--muted);font-weight:700;font-size:.85rem;margin-right:6px}
+  .item .where button{all:unset;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+  .item .where button:hover{text-decoration-color:var(--green)}
+  .item .where .pinmark{font-size:.8rem;margin-left:4px}
+  .item .sub{font-size:.85rem;color:var(--muted);word-break:break-word}
+  .tag{display:inline-block;font-size:.72rem;font-weight:800;padding:1px 8px;border-radius:999px;background:var(--green-l);color:var(--green-d);margin-right:6px}
+  .more{margin-top:12px;text-align:center}
+  .none{color:var(--muted);text-align:center;padding:20px 0}
+
+  /* フォーム */
+  form{background:var(--card);border-radius:var(--radius);padding:20px;border:2px solid var(--line)}
+  .field{margin-bottom:16px}
+  .field > label,.field legend{display:block;font-weight:800;margin-bottom:6px;font-size:.95rem;padding:0}
+  .field .req{color:#c2410c;font-size:.75rem;margin-left:4px}
+  .field .opt{color:var(--muted);font-size:.75rem;margin-left:4px;font-weight:500}
+  fieldset{border:0;margin:0 0 16px;padding:0}
+  .radios{display:flex;flex-wrap:wrap;gap:8px}
+  .radios label{cursor:pointer}
+  .radios input{position:absolute;opacity:0;pointer-events:none}
+  .radios span{display:inline-block;border:2px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:700;font-size:.9rem;background:var(--bg)}
+  .radios input:checked + span{background:var(--green);border-color:var(--green);color:#fff}
+  .radios input:focus-visible + span{outline:3px solid var(--amber);outline-offset:2px}
+  input[type=text],textarea{width:100%;font:inherit;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+  input[type=text]:focus,textarea:focus{outline:none;border-color:var(--green);background:#fff}
+  textarea{min-height:72px;resize:vertical}
+  .hint{font-size:.78rem;color:var(--muted);margin-top:4px}
+  .pickrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .pickrow .hint{margin:0}
+  .notice{font-size:.8rem;color:var(--muted);background:var(--bg);border-radius:12px;padding:10px 14px;margin:4px 0 16px}
+  .notice ul{margin:4px 0 0;padding-left:1.2em}
+  .msg{margin-top:12px;font-weight:700;font-size:.9rem}
+  .msg.ok{color:var(--green-d)}
+  .msg.err{color:#c2410c}
+  .formlink{background:var(--card);border-radius:var(--radius);padding:20px;border:2px solid var(--line);text-align:center}
+
+  footer{margin-top:44px;font-size:.78rem;color:var(--muted);text-align:center}
+  footer a{color:var(--muted)}
+  .upd{font-size:.75rem;color:var(--muted);text-align:right;margin-top:6px}
+
+  @media (max-width:520px){
+    .campuses{grid-template-columns:1fr 1fr 1fr;gap:6px}
+    .cp{padding:10px 8px}
+    .cp .n{font-size:1.2rem}
+    #map{height:340px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo" id="logo" aria-hidden="true">🐊</div>
+    <div>
+      <h1>ワニ博士はいまどこ？</h1>
+      <p>みんなの目撃情報でワニ博士の居場所をさがすページ</p>
+    </div>
+  </header>
+
+  <div class="banner" id="demoBanner" hidden>
+    いまはサンプルのデータを表示しています。設定がすんだら、届いた目撃情報が表示されます。
+  </div>
+
+  <!-- 現在地 -->
+  <section class="now" id="now" aria-live="polite">
+    <span class="status"><span class="dot"></span><span id="statusText">読み込み中…</span></span>
+    <div id="nowBody"></div>
+    <div class="actions">
+      <a class="btn btn-main" href="#report">🐊 見かけた！</a>
+      <a class="btn btn-sub" id="mapBtn" href="#map" hidden>地図で見る</a>
+    </div>
+  </section>
+  <div class="upd" id="updated"></div>
+
+  <!-- 地図 -->
+  <section id="mapSection">
+    <h2>目撃マップ</h2>
+    <div class="mapcard">
+      <div class="maptools" id="mapTools"></div>
+      <div class="mapbox">
+        <div id="map" role="region" aria-label="目撃情報の地図"></div>
+        <div class="maperr" id="mapErr" role="status" hidden></div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--green)"></i>いちばん新しい／1時間以内</span>
+        <span><i style="background:var(--amber)"></i>今日</span>
+        <span><i style="background:#9aa39c"></i>それより前</span>
+      </div>
+      <div class="mapnote" id="mapNote"></div>
+    </div>
+  </section>
+
+  <!-- キャンパス別 -->
+  <h2>キャンパスごとの目撃 <small>今日の件数</small></h2>
+  <div class="campuses" id="campuses"></div>
+
+  <!-- タイムライン -->
+  <h2>目撃情報</h2>
+  <div class="chips" id="chips" role="group" aria-label="キャンパスで絞り込む"></div>
+  <ul class="list" id="list"></ul>
+  <div class="more"><button class="btn btn-sub" id="moreBtn" hidden>もっと見る</button></div>
+
+  <!-- 投稿 -->
+  <h2 id="report">見かけたら教えてください</h2>
+  <div id="formArea"></div>
+
+  <footer>
+    <p>ワニ博士同好会｜ワニ博士は大阪大学のキャラクターです</p>
+    <p><a href="index.html">ホームへもどる</a></p>
+  </footer>
+</div>
+
+<template id="formTpl">
+  <form id="form" novalidate>
+    <fieldset class="field">
+      <legend>どのキャンパス？<span class="req">必須</span></legend>
+      <div class="radios" data-name="campus"></div>
+    </fieldset>
+
+    <div class="field">
+      <label for="f-place">どこで見た？<span class="req">必須</span></label>
+      <input type="text" id="f-place" maxlength="40" placeholder="例：共通教育C棟の前、図書館の入口" autocomplete="off">
+      <div class="hint">建物や目印を書いてもらえると探しやすいです（40字まで）</div>
+    </div>
+
+    <div class="field" id="pickField">
+      <label>地図にピンを立てる<span class="opt">任意</span></label>
+      <div class="mapbox">
+        <div id="pickMap" role="region" aria-label="ピンを立てる地図"></div>
+        <div class="maperr" id="pickErr" role="status" hidden></div>
+      </div>
+      <div class="pickrow">
+        <button type="button" class="btn btn-sub btn-sm" id="geoBtn">📍 いまいる場所にする</button>
+        <button type="button" class="btn btn-sub btn-sm" id="clearPin" hidden>ピンを消す</button>
+        <span class="hint" id="pickHint">見かけた場所をタップしてください</span>
+      </div>
+    </div>
+
+    <fieldset class="field">
+      <legend>いつ見た？<span class="req">必須</span></legend>
+      <div class="radios" data-name="when"></div>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>どんなワニ博士？<span class="opt">任意</span></legend>
+      <div class="radios" data-name="kind"></div>
+    </fieldset>
+
+    <div class="field">
+      <label for="f-comment">ひとこと<span class="opt">任意</span></label>
+      <textarea id="f-comment" maxlength="100" placeholder="例：手をふってくれた！"></textarea>
+    </div>
+
+    <div class="field">
+      <label for="f-name">ニックネーム<span class="opt">任意</span></label>
+      <input type="text" id="f-name" maxlength="20" placeholder="空欄なら「名無しのワニ好き」" autocomplete="off">
+    </div>
+
+    <div class="notice">
+      送ってもらった内容は、このページでみんなに公開されます。
+      <ul>
+        <li>本名や連絡先、ほかの人が写った写真の情報は書かないでください</li>
+        <li>着ぐるみの「中の人」についての話はナシでお願いします</li>
+      </ul>
+    </div>
+
+    <button class="btn btn-main" type="submit" id="submitBtn">送る</button>
+    <div class="msg" id="formMsg" role="status"></div>
+  </form>
+</template>
+
+<script>
+/* ============================================================
+   設定（ここだけ書きかえれば動きます。手順は別紙を見てください）
+   ============================================================ */
+const CONFIG = {
+  // Google フォームの回答用URL（…/viewform で終わるもの）
+  FORM_URL: "",
+
+  // フォームの各質問の entry 番号（「事前入力したURLを取得」でわかります）
+  // 例: campus: "entry.123456789"
+  ENTRY: {
+    campus:  "",   // どのキャンパス？
+    place:   "",   // どこで見た？
+    pos:     "",   // 地図の位置
+    when:    "",   // いつ見た？
+    kind:    "",   // どんなワニ博士？
+    comment: "",   // ひとこと
+    name:    ""    // ニックネーム
+  },
+
+  // 回答スプレッドシートを「ウェブに公開」→ CSV にしたときのURL
+  CSV_URL: "",
+
+  // 同好会のワニ博士アイコン画像（空欄なら 🐊 を表示）
+  ICON_URL: "",
+
+  // 何秒ごとに新しい目撃情報を読みにいくか
+  REFRESH_SEC: 60
+};
+
+/* ---- フォームの選択肢（Google フォーム側と一字一句そろえてください） ---- */
+const CAMPUSES = ["豊中", "吹田", "箕面", "学外"];
+const WHENS = [
+  { label: "たった今",     min: 0 },
+  { label: "10分くらい前", min: 10 },
+  { label: "30分くらい前", min: 30 },
+  { label: "1時間以上前",  min: 60 }
+];
+const KINDS = ["着ぐるみ", "パネル・ポスター", "グッズ", "その他"];
+
+// 各キャンパスの地図の中心（ずれていたらここを直す）[緯度, 経度, ズーム]
+const CAMPUS_GEO = {
+  "豊中": [34.8070, 135.4560, 16],
+  "吹田": [34.8215, 135.5230, 15],
+  "箕面": [34.8078, 135.4978, 17]
+};
+const CAMPUS_NAME = {
+  "豊中": "大阪大学 豊中キャンパス",
+  "吹田": "大阪大学 吹田キャンパス",
+  "箕面": "大阪大学 箕面キャンパス",
+  "学外": ""
+};
+
+/* ============================================================ */
+
+const $ = (id) => document.getElementById(id);
+const PAGE = 30;
+let rows = [];          // 表示用の目撃情報（新しい順）
+let pending = [];       // 送ったけどまだシートに反映されていないもの
+let filter = "すべて";
+let shown = PAGE;
+const isDemo = !CONFIG.CSV_URL;
+const canPost = !!(CONFIG.FORM_URL && CONFIG.ENTRY.campus && CONFIG.ENTRY.place && CONFIG.ENTRY.when);
+const hasLeaflet = typeof window.L !== "undefined";
+
+/* ---------- 便利関数 ---------- */
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function jst(t) {
+  const d = new Date(t + 9 * 3600e3);
+  return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes() };
+}
+function fmtClock(t) { const j = jst(t); return `${j.h}:${pad(j.mi)}`; }
+function fmtDate(t)  { const j = jst(t); return `${j.mo}/${j.d} ${j.h}:${pad(j.mi)}`; }
+function ago(t) {
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 2) return "たった今";
+  if (m < 60) return `${m}分前`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}時間前`;
+  const today = jst(Date.now()), that = jst(t);
+  if (Math.floor(h / 24) < 7) return `${Math.floor(h / 24)}日前`;
+  return today.y === that.y ? `${that.mo}/${that.d}` : `${that.y}/${that.mo}/${that.d}`;
+}
+function isToday(t) {
+  const a = jst(Date.now()), b = jst(t);
+  return a.y === b.y && a.mo === b.mo && a.d === b.d;
+}
+function gmapUrl(r) {
+  const q = r.lat != null ? `${r.lat},${r.lng}` : [CAMPUS_NAME[r.campus] || "", r.place].filter(Boolean).join(" ");
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+}
+function parsePos(s) {
+  const m = String(s || "").match(/(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]\s*(-?\d{1,3}(?:\.\d+)?)/);
+  if (!m) return null;
+  const lat = +m[1], lng = +m[2];
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+function fmtPos(lat, lng) { return `${lat.toFixed(5)},${lng.toFixed(5)}`; }
+const keyOf = (r) => `${r.sentAt}|${r.campus}|${r.place}`;
+
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  const out = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(f); out.push(row); row = []; f = "";
+    } else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+
+// Google スプレッドシートのタイムスタンプ（日本時間）を時刻に
+function parseTs(s) {
+  s = (s || "").trim();
+  let m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5], +(m[6] || 0));
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ ]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4] - 9, +m[5], +(m[6] || 0));
+  const t = Date.parse(s);
+  return isNaN(t) ? null : t;
+}
+
+function whenOffset(label) {
+  label = (label || "").trim();
+  const w = WHENS.find((x) => label.startsWith(x.label));
+  return w ? w.min : 0;
+}
+
+function rowsFromCSV(text) {
+  const table = parseCSV(text).filter((r) => r.some((c) => c.trim() !== ""));
+  if (!table.length) return [];
+  const head = table[0].map((h) => h.trim());
+  const col = (...keys) => head.findIndex((h) => keys.some((k) => h.includes(k)));
+  const C = {
+    ts: col("タイムスタンプ", "Timestamp"),
+    campus: col("キャンパス"),
+    place: col("どこで", "場所"),
+    pos: col("位置"),
+    when: col("いつ"),
+    kind: col("どんな"),
+    comment: col("ひとこと"),
+    name: col("ニックネーム"),
+    hidden: col("非表示")
+  };
+  const get = (r, i) => (i >= 0 && r[i] != null ? String(r[i]).trim() : "");
+  const list = [];
+  for (const r of table.slice(1)) {
+    if (get(r, C.hidden)) continue;               // 管理用：非表示の列に何か書いた行は出さない
+    const ts = parseTs(get(r, C.ts));
+    const place = get(r, C.place);
+    if (!ts || !place) continue;
+    const when = get(r, C.when);
+    const pos = parsePos(get(r, C.pos));
+    list.push({
+      sentAt: ts,
+      seenAt: ts - whenOffset(when) * 60000,
+      campus: get(r, C.campus) || "学外",
+      place: place.slice(0, 60),
+      lat: pos ? pos.lat : null,
+      lng: pos ? pos.lng : null,
+      when,
+      kind: get(r, C.kind),
+      comment: get(r, C.comment).slice(0, 140),
+      name: get(r, C.name).slice(0, 30)
+    });
+  }
+  return list.sort((a, b) => b.seenAt - a.seenAt);
+}
+
+/* ---------- サンプル ---------- */
+function demoRows() {
+  const now = Date.now(), M = 60000;
+  const s = [
+    [6,  "豊中", "共通教育C棟の前", 34.8082, 135.4553, "着ぐるみ", "写真いっしょに撮ってくれた！", "ぬまっち"],
+    [48, "豊中", "図書館の入口", 34.8064, 135.4572, "着ぐるみ", "", ""],
+    [130, "吹田", "銀杏会館", 34.8205, 135.5248, "パネル・ポスター", "等身大パネルがあった", "工学部2年"],
+    [300, "箕面", "外国学図書館の近く", 34.8081, 135.4972, "グッズ", "ぬいぐるみを持った人がいた", ""],
+    [26 * 60, "豊中", "学生会館", 34.8058, 135.4545, "着ぐるみ", "おしりがかわいい", "ワニ好き"],
+    [50 * 60, "学外", "阪急石橋阪大前駅", null, null, "パネル・ポスター", "駅にポスター", ""]
+  ];
+  return s.map(([min, campus, place, lat, lng, kind, comment, name]) => ({
+    sentAt: now - min * M, seenAt: now - min * M, campus, place, lat, lng, when: "", kind, comment, name
+  }));
+}
+
+/* ---------- 地図 ---------- */
+let map = null, markerLayer = null, markers = new Map(), lastSig = "", didFit = false;
+
+function pinIcon(cls, big) {
+  const s = big ? 42 : 30;
+  return L.divIcon({
+    className: "",
+    html: `<div class="pin ${cls}"><span>🐊</span></div>`,   // 固定の文字だけ（投稿内容は入れない）
+    iconSize: [s, s],
+    iconAnchor: [s / 2, Math.round(s / 2 + s * 0.71)],
+    popupAnchor: [0, -Math.round(s * 0.9)]
+  });
+}
+
+function popupFor(r) {
+  const d = el("div", "pop");
+  d.append(el("span", "c", `${r.campus === "学外" ? "学外" : r.campus + "キャンパス"}・${r.pending ? "反映待ち" : ago(r.seenAt)}`));
+  d.append(el("b", null, r.place));
+  const bits = [r.kind, r.comment, r.name ? `by ${r.name}` : ""].filter(Boolean);
+  if (bits.length) d.append(el("div", "m", bits.join("　")));
+  const a = el("a", "c", "Googleマップで開く");
+  a.href = gmapUrl(r); a.target = "_blank"; a.rel = "noopener";
+  const foot = el("div", "m");
+  foot.append(a);
+  d.append(foot);
+  return d;
+}
+
+function overviewBounds() {
+  return L.latLngBounds(Object.values(CAMPUS_GEO).map(([a, b]) => [a, b])).pad(0.25);
+}
+
+// 地図の画像（タイル）。1つ目が読めなければ2つ目に切りかえ、どちらもだめなら onFail を呼ぶ
+const TILE_SOURCES = [
+  { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    opt: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' } },
+  { url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    opt: { maxZoom: 20, subdomains: "abcd",
+           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>' } }
+];
+function addTiles(m, onFail) {
+  let i = 0, layer = null, ok = 0, ng = 0;
+  const use = () => {
+    if (layer) m.removeLayer(layer);
+    ok = 0; ng = 0;
+    const src = TILE_SOURCES[i];
+    layer = L.tileLayer(src.url, src.opt)
+      .on("tileload", () => { ok++; })
+      .on("tileerror", () => {
+        ng++;
+        if (ok === 0 && ng >= 4) {
+          if (++i < TILE_SOURCES.length) use();
+          else { layer.off("tileerror"); onFail && onFail(); }
+        }
+      })
+      .addTo(m);
+  };
+  use();
+}
+const IN_FRAME = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const MAP_FAIL_TEXT = location.protocol === "file:"
+  ? "地図の画像を読み込めませんでした。パソコンに保存したファイルを直接開くと、地図の会社に読み込みを断られることがあります。GitHub Pages に置いて開くと表示されます。"
+  : IN_FRAME
+  ? "このプレビュー画面では地図の画像を読み込めません。GitHub Pages に置いて開くと表示されます。"
+  : "地図の画像を読み込めませんでした。電波の状態を確認するか、少ししてから開きなおしてください。";
+
+function initMap() {
+  if (!hasLeaflet) {
+    $("mapErr").textContent = "地図の部品を読み込めませんでした。電波の状態を確認して、ページを開きなおしてください。";
+    $("mapErr").hidden = false;
+    $("mapTools").hidden = true;
+    return;
+  }
+  map = L.map("map", { scrollWheelZoom: false, tap: true });
+  addTiles(map, () => { $("mapErr").textContent = MAP_FAIL_TEXT; $("mapErr").hidden = false; });
+  map.fitBounds(overviewBounds());
+  markerLayer = L.layerGroup().addTo(map);
+
+  const tools = $("mapTools");
+  const mk = (label, fn) => { const b = el("button", null, label); b.type = "button"; b.addEventListener("click", fn); tools.append(b); };
+  mk("最新の目撃", () => focusLatest());
+  for (const c of Object.keys(CAMPUS_GEO)) mk(c, () => { const g = CAMPUS_GEO[c]; map.setView([g[0], g[1]], g[2]); });
+  mk("全体", () => fitAll());
+}
+
+function mapRows() {
+  return allRows().filter((r) => r.lat != null && (filter === "すべて" || r.campus === filter));
+}
+
+function fitAll() {
+  const list = mapRows();
+  if (!list.length) { map.fitBounds(overviewBounds()); return; }
+  if (list.length === 1) { map.setView([list[0].lat, list[0].lng], 17); return; }
+  map.fitBounds(L.latLngBounds(list.map((r) => [r.lat, r.lng])).pad(0.2), { maxZoom: 17 });
+}
+
+function focusRow(r, scroll) {
+  if (!map || r.lat == null) return false;
+  if (scroll) $("mapSection").scrollIntoView({ behavior: "smooth", block: "start" });
+  map.setView([r.lat, r.lng], Math.max(map.getZoom(), 17));
+  const m = markers.get(keyOf(r));
+  if (m) setTimeout(() => m.openPopup(), scroll ? 350 : 0);
+  return true;
+}
+function focusLatest() {
+  const r = mapRows()[0];
+  if (r) focusRow(r, false); else fitAll();
+}
+
+function renderMap() {
+  if (!map) return;
+  const list = mapRows();
+  const all = allRows().filter((r) => filter === "すべて" || r.campus === filter);
+  // 中身か時間帯（10分単位）が変わったときだけ描きなおす（開いている吹き出しを閉じないため）
+  const sig = filter + "#" + list.map(keyOf).join(",") + "#" + Math.floor(Date.now() / 600000);
+  if (sig !== lastSig) {
+    lastSig = sig;
+    let openKey = null;
+    markers.forEach((m, k) => { if (m.isPopupOpen()) openKey = k; });
+    markerLayer.clearLayers(); markers.clear();
+    const latestKey = list[0] ? keyOf(list[0]) : null;
+    [...list].reverse().forEach((r) => {
+      const k = keyOf(r);
+      const age = Date.now() - r.seenAt;
+      const cls = k === latestKey || age < 3600e3 ? "" : isToday(r.seenAt) ? "today" : "old";
+      const m = L.marker([r.lat, r.lng], {
+        icon: pinIcon((k === latestKey ? "latest " : "") + cls, k === latestKey),
+        zIndexOffset: k === latestKey ? 1000 : 0,
+        title: r.place
+      }).bindPopup(popupFor(r));
+      m.addTo(markerLayer);
+      markers.set(k, m);
+    });
+    if (openKey && markers.get(openKey)) markers.get(openKey).openPopup();
+    if (!didFit && list.length) { didFit = true; map.setView([list[0].lat, list[0].lng], 17); }
+  }
+  const noPos = all.length - list.length;
+  $("mapNote").textContent = list.length
+    ? `地図には位置つきの目撃情報 ${list.length}件を表示しています` + (noPos ? `（位置なしの ${noPos}件は下の一覧だけ）` : "")
+    : "位置つきの目撃情報はまだありません";
+}
+
+/* ---------- 描画 ---------- */
+function allRows() {
+  return [...pending, ...rows].sort((a, b) => b.seenAt - a.seenAt);
+}
+
+function renderNow() {
+  const box = $("now"), body = $("nowBody"), st = $("statusText"), mapBtn = $("mapBtn");
+  body.replaceChildren();
+  box.classList.remove("live", "recent");
+  const latest = allRows()[0];
+  if (!latest) {
+    st.textContent = "目撃情報まち";
+    body.append(el("p", "empty", "まだ目撃情報がありません。見かけたら最初に教えてください！"));
+    mapBtn.hidden = true;
+    return;
+  }
+  const min = (Date.now() - latest.seenAt) / 60000;
+  if (min < 30) { box.classList.add("live"); st.textContent = "いまここにいるかも！"; }
+  else if (min < 180) { box.classList.add("recent"); st.textContent = "さっきここにいた"; }
+  else { st.textContent = "最後に見かけられた場所"; }
+
+  body.append(el("p", "campus", latest.campus === "学外" ? "学外" : `${latest.campus}キャンパス`));
+  body.append(el("p", "place", latest.place));
+  const meta = el("div", "meta");
+  meta.append(el("span", null, `${ago(latest.seenAt)}（${fmtDate(latest.seenAt)}ごろ）`));
+  if (latest.kind) meta.append(el("span", null, latest.kind));
+  meta.append(el("span", null, `報告：${latest.name || "名無しのワニ好き"}`));
+  body.append(meta);
+  if (latest.comment) body.append(el("p", "comment", latest.comment));
+
+  mapBtn.hidden = false;
+  mapBtn.onclick = (e) => {
+    if (map && latest.lat != null) { e.preventDefault(); if (filter !== "すべて" && filter !== latest.campus) setFilter("すべて"); focusRow(latest, true); }
+  };
+  if (!(map && latest.lat != null)) { mapBtn.href = gmapUrl(latest); mapBtn.target = "_blank"; mapBtn.rel = "noopener"; }
+  else { mapBtn.href = "#mapSection"; mapBtn.removeAttribute("target"); }
+}
+
+function renderCampuses() {
+  const box = $("campuses"); box.replaceChildren();
+  const list = allRows();
+  for (const c of CAMPUSES.filter((c) => c !== "学外")) {
+    const mine = list.filter((r) => r.campus === c);
+    const today = mine.filter((r) => isToday(r.seenAt)).length;
+    const b = el("button", "cp");
+    b.type = "button";
+    b.append(el("b", null, c));
+    b.append(el("span", "n", `${today}件`));
+    b.append(el("span", null, mine[0] ? `最新 ${ago(mine[0].seenAt)}` : "まだなし"));
+    b.addEventListener("click", () => {
+      setFilter(c);
+      if (map) { const g = CAMPUS_GEO[c]; map.setView([g[0], g[1]], g[2]); $("mapSection").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    });
+    box.append(b);
+  }
+}
+
+function renderChips() {
+  const box = $("chips"); box.replaceChildren();
+  for (const c of ["すべて", ...CAMPUSES]) {
+    const b = el("button", "chip", c);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(filter === c));
+    b.addEventListener("click", () => setFilter(c));
+    box.append(b);
+  }
+}
+function setFilter(c) { filter = c; shown = PAGE; renderChips(); renderList(); renderMap(); }
+
+function renderList() {
+  const ul = $("list"); ul.replaceChildren();
+  const list = allRows().filter((r) => filter === "すべて" || r.campus === filter);
+  if (!list.length) {
+    ul.append(el("li", "none", filter === "すべて" ? "まだ目撃情報がありません" : `${filter}での目撃情報はまだありません`));
+  }
+  for (const r of list.slice(0, shown)) {
+    const li = el("li", "item" + (r.pending ? " pending" : ""));
+    li.append(el("span", "ago", r.pending ? "反映待ち" : ago(r.seenAt)));
+    const w = el("div", "where");
+    w.append(el("em", null, r.campus));
+    if (map && r.lat != null) {
+      const b = el("button", null, r.place);
+      b.type = "button";
+      b.title = "地図で見る";
+      b.addEventListener("click", () => focusRow(r, true));
+      w.append(b, el("span", "pinmark", "📍"));
+    } else {
+      const a = el("a", null, r.place);
+      a.href = gmapUrl(r); a.target = "_blank"; a.rel = "noopener";
+      a.style.color = "inherit"; a.style.textDecorationColor = "var(--line)";
+      w.append(a);
+    }
+    li.append(w);
+    const sub = el("div", "sub");
+    if (r.kind) sub.append(el("span", "tag", r.kind));
+    sub.append(document.createTextNode(
+      [r.comment, `${fmtDate(r.seenAt)}ごろ`, r.name ? `by ${r.name}` : ""].filter(Boolean).join("　")
+    ));
+    li.append(sub);
+    ul.append(li);
+  }
+  $("moreBtn").hidden = list.length <= shown;
+}
+
+function renderAll() { renderNow(); renderMap(); renderCampuses(); renderChips(); renderList(); }
+
+/* ---------- 読み込み ---------- */
+async function load() {
+  if (isDemo) {
+    if (!rows.length) rows = demoRows();
+    renderAll();
+    $("updated").textContent = "サンプル表示中";
+    return;
+  }
+  try {
+    const url = CONFIG.CSV_URL + (CONFIG.CSV_URL.includes("?") ? "&" : "?") + "_=" + Date.now();
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    rows = rowsFromCSV(await res.text());
+    pending = pending.filter((p) =>
+      Date.now() - p.sentAt < 10 * 60000 &&
+      !rows.some((r) => r.place === p.place && r.campus === p.campus && Math.abs(r.sentAt - p.sentAt) < 15 * 60000)
+    );
+    $("updated").textContent = `${fmtClock(Date.now())} 更新`;
+  } catch (e) {
+    $("updated").textContent = "読み込みに失敗しました。少ししてからもう一度ためします。";
+  }
+  renderAll();
+}
+
+/* ---------- 投稿フォーム ---------- */
+let pickMap = null, pickMarker = null, picked = null;
+
+function buildRadios(form, name, items) {
+  const box = form.querySelector(`[data-name="${name}"]`);
+  items.forEach((label, i) => {
+    const l = el("label");
+    const inp = document.createElement("input");
+    inp.type = "radio"; inp.name = name; inp.value = label;
+    if (i === 0 && name === "when") inp.checked = true;
+    l.append(inp, el("span", null, label));
+    box.append(l);
+  });
+}
+
+function setPick(lat, lng) {
+  picked = { lat: +lat.toFixed(5), lng: +lng.toFixed(5) };
+  if (!pickMarker) pickMarker = L.marker([lat, lng], { icon: pinIcon("pick", false), draggable: true }).addTo(pickMap)
+    .on("dragend", (e) => { const p = e.target.getLatLng(); setPick(p.lat, p.lng); });
+  else pickMarker.setLatLng([lat, lng]);
+  $("pickHint").textContent = "ピンを立てました（ドラッグで動かせます）";
+  $("clearPin").hidden = false;
+}
+function clearPick() {
+  picked = null;
+  if (pickMarker) { pickMap.removeLayer(pickMarker); pickMarker = null; }
+  $("pickHint").textContent = "見かけた場所をタップしてください";
+  $("clearPin").hidden = true;
+}
+
+function setupPickMap(form) {
+  // 地図が使えない、または位置の質問がフォームにない場合は出さない（サンプル表示のときは見本として出す）
+  if (!hasLeaflet || (!isDemo && !CONFIG.ENTRY.pos)) { $("pickField").hidden = true; return; }
+  pickMap = L.map("pickMap", { scrollWheelZoom: false });
+  addTiles(pickMap, () => { $("pickErr").textContent = MAP_FAIL_TEXT; $("pickErr").hidden = false; });
+  pickMap.fitBounds(overviewBounds());
+  pickMap.on("click", (e) => setPick(e.latlng.lat, e.latlng.lng));
+  $("clearPin").addEventListener("click", clearPick);
+
+  // キャンパスを選んだら、そのキャンパスに地図を寄せる
+  form.querySelectorAll('input[name="campus"]').forEach((inp) => inp.addEventListener("change", () => {
+    const g = CAMPUS_GEO[inp.value];
+    if (g && !picked) pickMap.setView([g[0], g[1]], g[2]);
+  }));
+
+  const geoBtn = $("geoBtn");
+  if (!("geolocation" in navigator)) { geoBtn.hidden = true; return; }
+  geoBtn.addEventListener("click", () => {
+    $("pickHint").textContent = "位置を取得しています…";
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setPick(p.coords.latitude, p.coords.longitude); pickMap.setView([p.coords.latitude, p.coords.longitude], 18); },
+      () => { $("pickHint").textContent = "位置を取得できませんでした。地図をタップしてください"; },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  });
+}
+
+function setupForm() {
+  const area = $("formArea");
+  if (!canPost) {
+    const d = el("div", "formlink");
+    if (CONFIG.FORM_URL) {
+      d.append(el("p", null, "下のフォームから送ってください。"));
+      const a = el("a", "btn btn-main", "目撃情報を送る");
+      a.href = CONFIG.FORM_URL; a.target = "_blank"; a.rel = "noopener";
+      d.append(a);
+    } else {
+      d.append(el("p", null, "フォームの準備中です。"));
+    }
+    area.append(d);
+    if (!isDemo) return;
+    area.append(el("p", "hint", "↓ 設定後に表示されるフォームの見本"));
+  }
+
+  area.append($("formTpl").content.cloneNode(true));
+  const form = $("form");
+  buildRadios(form, "campus", CAMPUSES);
+  buildRadios(form, "when", WHENS.map((w) => w.label));
+  buildRadios(form, "kind", KINDS);
+  setupPickMap(form);
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const msg = $("formMsg"), btn = $("submitBtn");
+    msg.className = "msg"; msg.textContent = "";
+    const val = (n) => (form.querySelector(`input[name="${n}"]:checked`) || {}).value || "";
+    const data = {
+      campus: val("campus"),
+      place: $("f-place").value.trim(),
+      pos: picked ? fmtPos(picked.lat, picked.lng) : "",
+      when: val("when"),
+      kind: val("kind"),
+      comment: $("f-comment").value.trim(),
+      name: $("f-name").value.trim()
+    };
+    if (!data.campus) { msg.className = "msg err"; msg.textContent = "キャンパスを選んでください"; return; }
+    if (!data.place)  { msg.className = "msg err"; msg.textContent = "どこで見たかを書いてください"; $("f-place").focus(); return; }
+
+    let last = 0;
+    try { last = +localStorage.getItem("wani_last_post") || 0; } catch (e) {}
+    if (Date.now() - last < 60000) {
+      msg.className = "msg err"; msg.textContent = "続けて送るときは1分ほど待ってください"; return;
+    }
+
+    btn.disabled = true; btn.textContent = "送信中…";
+    try {
+      if (canPost) {
+        const body = new URLSearchParams();
+        for (const k of Object.keys(data)) {
+          if (CONFIG.ENTRY[k] && data[k]) body.append(CONFIG.ENTRY[k], data[k]);
+        }
+        const action = CONFIG.FORM_URL.replace(/\/viewform.*$/, "/formResponse");
+        // Google フォームは送信結果を返さない（no-cors）ので、通信が通れば成功とみなす
+        await fetch(action, { method: "POST", mode: "no-cors", body });
+      }
+      try { localStorage.setItem("wani_last_post", String(Date.now())); } catch (e) {}
+      const now = Date.now();
+      const item = {
+        ...data, sentAt: now, seenAt: now - whenOffset(data.when) * 60000,
+        lat: picked ? picked.lat : null, lng: picked ? picked.lng : null, pending: !isDemo
+      };
+      if (isDemo) rows.unshift(item); else pending.push(item);
+      renderAll();
+      if (item.lat != null) focusRow(item, false);
+      form.reset();
+      form.querySelector('input[name="when"]').checked = true;
+      if (pickMap) clearPick();
+      msg.className = "msg ok";
+      msg.textContent = isDemo
+        ? "（サンプル）送信できました。実際にはこのあとシートに記録されます。"
+        : "ありがとうございます！数分でみんなの画面に反映されます。";
+    } catch (e) {
+      msg.className = "msg err";
+      msg.textContent = "送れませんでした。電波のいいところでもう一度お願いします。";
+    } finally {
+      btn.disabled = false; btn.textContent = "送る";
+    }
+  });
+}
+
+/* ---------- 起動 ---------- */
+if (CONFIG.ICON_URL && /^https?:\/\/|^[\w.\/-]+$/.test(CONFIG.ICON_URL)) {
+  const img = document.createElement("img");
+  img.src = CONFIG.ICON_URL; img.alt = "";
+  $("logo").replaceChildren(img);
+}
+$("demoBanner").hidden = !isDemo;
+$("moreBtn").addEventListener("click", () => { shown += PAGE; renderList(); });
+initMap();
+setupForm();
+load();
+setInterval(load, Math.max(30, CONFIG.REFRESH_SEC) * 1000);
+setInterval(renderAll, 60000);
+</script>
+</body>
+</html>
