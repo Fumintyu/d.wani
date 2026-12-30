@@ -1,0 +1,198 @@
+rules_version = '2';
+
+// 給水ポイント（carry-my-bottle）専用のFirebaseプロジェクトに入れるルール。
+// ゲーム用のプロジェクトには入れないこと。
+//
+// 書ける人
+//   置き台（devices に登録したアカウント）… 給水記録・合計・ランキング
+//   ボトルの持ち主（匿名ログイン）        … 自分のボトルの登録と学部だけ
+//   管理者（Firebaseコンソール）          … stations と devices
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+
+    // ---- 日付（日本時間） ----
+    function jst(t) { return t + duration.value(9, 'h'); }
+    function monthKey(t) { return string(jst(t).year() * 100 + jst(t).month()); }
+    function dayKey(t) {
+      return string(jst(t).year() * 10000 + jst(t).month() * 100 + jst(t).day());
+    }
+
+    // ---- 置き台 ----
+    function devicePath() { return /databases/$(db)/documents/devices/$(request.auth.uid); }
+    function isDevice() {
+      return signedIn() && exists(devicePath()) && get(devicePath()).data.active == true;
+    }
+
+    // ---- ボトル ----
+    function bottlePath(b) { return /databases/$(db)/documents/bottles/$(b); }
+    function totalPath(b) { return /databases/$(db)/documents/bottles/$(b)/stats/total; }
+    function dayPath(b, day) { return /databases/$(db)/documents/bottles/$(b)/days/$(day); }
+    function fillPath(b, f) { return /databases/$(db)/documents/bottles/$(b)/fills/$(f); }
+    function codePath(b) { return /databases/$(db)/documents/bottles/$(b)/private/code; }
+    function rankingPath(m) { return /databases/$(db)/documents/rankings/$(m); }
+
+    function isOwner(b) {
+      return signedIn() && exists(bottlePath(b)) && get(bottlePath(b)).data.ownerUid == request.auth.uid;
+    }
+    // 数字と小文字（i, l, o, u を除く）の16文字
+    function isBottleId(b) { return b.matches('^[0-9a-hjkmnp-tv-z]{16}$'); }
+    function isFaculty(f) {
+      return f in ['let', 'hus', 'fl', 'law', 'econ', 'sci', 'med', 'dent', 'pharm', 'eng', 'es', 'other'];
+    }
+
+    match /bottles/{b} {
+      // 未登録なら誰でも「未登録」とわかる。登録済みなら持ち主と置き台だけ。一覧はできない
+      allow get: if isDevice() || (signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid));
+
+      // 登録：まだ誰のものでもないボトルを、自分のものにする
+      allow create: if signedIn() && isBottleId(b)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'faculty', 'updatedAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && isFaculty(request.resource.data.faculty)
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(codePath(b));
+
+      allow update: if signedIn()
+        && request.resource.data.updatedAt == request.time
+        && (
+          // 学部の変更（持ち主だけ）
+          (resource.data.ownerUid == request.auth.uid
+            && isFaculty(request.resource.data.faculty)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['faculty', 'updatedAt']))
+          ||
+          // 引き継ぎ：同時に private/code へ正しいコードを出した人だけ
+          (request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+            && getAfter(codePath(b)).data.usedBy == request.auth.uid
+            && getAfter(codePath(b)).data.usedAt == request.time)
+        );
+
+      // 引き継ぎコードのハッシュ。誰も読めない
+      match /private/code {
+        allow create: if signedIn()
+          && !exists(bottlePath(b))
+          && getAfter(bottlePath(b)).data.ownerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['hash'])
+          && request.resource.data.hash.matches('^[0-9a-f]{64}$');
+        allow update: if signedIn()
+          && request.resource.data.keys().hasOnly(['hash', 'code', 'usedBy', 'usedAt'])
+          && request.resource.data.hash == resource.data.hash
+          && request.resource.data.code is string
+          && hashing.sha256(request.resource.data.code).toHexString().lower() == resource.data.hash
+          && request.resource.data.usedBy == request.auth.uid
+          && request.resource.data.usedAt == request.time;
+      }
+
+      // ---- 給水記録：書けるのは置き台だけ。変更と削除は誰にもできない ----
+      match /fills/{f} {
+        function totalBefore() {
+          return exists(totalPath(b)) ? get(totalPath(b)).data : { 'lastPointAt': {} };
+        }
+        function pointFillsBefore(day) {
+          return exists(dayPath(b, day)) ? get(dayPath(b, day)).data.pointFills : 0;
+        }
+        function expectedPoints(d) {
+          let last = totalBefore().lastPointAt.get(d.stationId, null);
+          return pointFillsBefore(dayKey(d.at)) < 5
+            && (last == null || d.at >= last + duration.value(1, 'h')) ? 10 : 0;
+        }
+        function rankedPoints(m, faculty) {
+          return exists(rankingPath(m)) ? get(rankingPath(m)).data.points.get(faculty, 0) : 0;
+        }
+        // 登録済みのボトルなら、同時にランキングにも足していること
+        function rankingFollows(d) {
+          return !exists(bottlePath(b))
+            || getAfter(rankingPath(monthKey(d.at))).data.points[get(bottlePath(b)).data.faculty]
+              == rankedPoints(monthKey(d.at), get(bottlePath(b)).data.faculty) + d.points;
+        }
+        function validFill(d) {
+          return d.keys().hasOnly(['stationId', 'ml', 'points', 'at', 'timeApprox', 'receivedAt'])
+            && d.stationId == get(devicePath()).data.stationId
+            && d.ml is int && d.ml >= 50 && d.ml <= 2000
+            && d.timeApprox is bool
+            && d.receivedAt == request.time
+            && d.at is timestamp
+            && d.at <= request.time + duration.value(10, 'm')
+            && d.at >= request.time - duration.value(30, 'd')
+            && d.points == expectedPoints(d);
+        }
+        allow read: if isOwner(b);
+        allow get: if isDevice();
+        allow create: if isDevice() && isBottleId(b)
+          && f.matches('^[0-9a-z]{20}$')
+          && validFill(request.resource.data)
+          && getAfter(totalPath(b)).data.lastFillId == f
+          && getAfter(dayPath(b, dayKey(request.resource.data.at))).data.lastFillId == f
+          && rankingFollows(request.resource.data);
+      }
+
+      // 合計と日別。「今回の給水記録の分だけ増えた」ことを確かめる
+      function newFill(id) {
+        return !exists(fillPath(b, id)) && existsAfter(fillPath(b, id));
+      }
+      function added(key, n) {
+        return request.resource.data[key] == (resource == null ? 0 : resource.data[key]) + n;
+      }
+      function addsUp(d) {
+        return added('ml', d.ml) && added('points', d.points) && added('fills', 1);
+      }
+
+      match /stats/total {
+        function lastPointAtOk(d) {
+          let before = resource == null ? {} : resource.data.lastPointAt;
+          let after = request.resource.data.lastPointAt;
+          return d.points > 0
+            ? after.diff(before).affectedKeys().hasOnly([d.stationId]) && after[d.stationId] == d.at
+            : after == before;
+        }
+        allow get: if isOwner(b) || isDevice();
+        allow create, update: if isDevice()
+          && request.resource.data.keys().hasOnly(['ml', 'points', 'fills', 'lastFillId', 'lastPointAt'])
+          && newFill(request.resource.data.lastFillId)
+          && addsUp(getAfter(fillPath(b, request.resource.data.lastFillId)).data)
+          && lastPointAtOk(getAfter(fillPath(b, request.resource.data.lastFillId)).data);
+      }
+
+      match /days/{day} {
+        function dayOk(d) {
+          return dayKey(d.at) == day && addsUp(d) && added('pointFills', d.points > 0 ? 1 : 0);
+        }
+        allow read: if isOwner(b);
+        allow get: if isDevice();
+        allow create, update: if isDevice()
+          && request.resource.data.keys().hasOnly(['ml', 'points', 'fills', 'pointFills', 'lastFillId'])
+          && newFill(request.resource.data.lastFillId)
+          && dayOk(getAfter(fillPath(b, request.resource.data.lastFillId)).data);
+      }
+    }
+
+    // ---- 学部対抗ランキング：1か月1件。誰でも見られる ----
+    match /rankings/{m} {
+      function before(key) { return resource == null ? {} : resource.data[key]; }
+      // 1回の給水で変わるのは1学部（lastFaculty）だけ、増え方も1回分だけ
+      function onlyAdds(key, lo, hi) {
+        let f = request.resource.data.lastFaculty;
+        let after = request.resource.data[key];
+        let n = after.get(f, 0) - before(key).get(f, 0);
+        return after.diff(before(key)).affectedKeys().hasOnly([f]) && n >= lo && n <= hi;
+      }
+      allow get: if true;
+      allow create, update: if isDevice()
+        && m.matches('^20[0-9]{4}$')
+        && request.resource.data.month == m
+        && request.resource.data.keys().hasOnly(['month', 'lastFaculty', 'points', 'ml', 'fills'])
+        && isFaculty(request.resource.data.lastFaculty)
+        && onlyAdds('fills', 1, 1)
+        && onlyAdds('points', 0, 10)
+        && onlyAdds('ml', 50, 2000);
+    }
+
+    // ---- 給水機の名前：誰でも見られる。書くのは管理者（コンソール）だけ ----
+    match /stations/{s} {
+      allow read: if true;
+    }
+
+    // 置き台の登録（devices）と、ここに書いていない場所は、すべて禁止
+  }
+}

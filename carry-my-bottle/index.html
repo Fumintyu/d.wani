@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>給水ポイント</title>
+<meta name="claude:search" content="マイボトルに給水すると量とポイントがたまるスマホ用アプリの試作。今日の給水量、500mLペットボトル換算、履歴、ボトル登録、学部対抗ランキングを見られる。「給水を再現」ボタンで置き台の動きをまねて試せる。水色の画面に、水が入っていくボトルの絵がある。">
+<meta name="referrer" content="no-referrer">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0b1d27);--ink:light-dark(#0a2a3c,#e6f3f9);--sub:light-dark(#48616f,#9dbac8);
+  --pool:light-dark(#9fdcf2,#0f4259);--water:light-dark(#0a78c2,#3fa9e6);--glass:light-dark(#ffffff,#12313f);
+  --line:light-dark(#cfe0e8,#27424f);--act:light-dark(#d9431b,#ff7a52);--on-act:light-dark(#ffffff,#1d0a03);--soft:light-dark(#eaf6fb,#12303e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;overflow-x:clip;padding-bottom:76px}
+h1,h2,p,ol,dl,dd{margin:0}
+h1{font-size:17px}h2{font-size:22px;line-height:1.3;margin-bottom:14px}
+.in{max-width:640px;margin:0 auto;padding:0 20px}
+section.in{padding-block:28px}
+.pool{background:var(--pool)}
+header.in{padding-block:14px 0;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+header span{font-size:14px}
+.big{font-size:clamp(56px,19vw,92px);font-weight:800;line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:10px}
+.big small{font-size:.32em;font-weight:700;letter-spacing:0;margin-left:.2em}
+.pets{display:flex;gap:4%;align-items:flex-end;margin-top:14px}
+.pets svg{width:20%;max-width:104px;height:auto;display:block}
+.pets p{font-weight:700}
+.eq{padding:10px 0 20px;font-weight:700}#eqAll{font-size:14px;font-weight:400}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-bottom:1px solid var(--line);padding-block:18px}
+.nums dt{font-size:14px;color:var(--sub)}.nums dd{font-size:26px;font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums}
+.nums small{font-size:.55em}
+button,select,input{font:inherit;color:inherit;min-height:48px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:8px 14px;width:100%}
+button{font-weight:700;cursor:pointer}
+button.go{background:var(--act);border-color:var(--act);color:var(--on-act)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.demo{background:var(--soft)}
+.demo p{font-size:14px;margin-bottom:10px}
+.grid{display:grid;gap:10px}
+label{font-weight:700;font-size:14px;display:grid;gap:4px}
+.log{list-style:none;padding:0}
+.log li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 16px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line)}
+.log time,.note{font-size:14px;color:var(--sub)}
+.log b{font-size:20px;font-variant-numeric:tabular-nums}.log i{font-style:normal;font-weight:700;min-width:3.4em;text-align:right}
+.log .day{grid-column:1/-1;font-weight:700;border:0;padding:18px 0 0;display:block}
+.rank{list-style:none;padding:0;display:grid;gap:12px}
+.rank div{display:flex;justify-content:space-between;gap:12px}
+.rank .bar{height:14px;border-radius:0 7px 7px 0;background:var(--water);min-width:2px;margin-top:3px;opacity:.55}
+.rank .me .bar{background:var(--act);opacity:1}.rank .me{font-weight:800}
+.id{font:700 18px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+.card{background:var(--soft);border-radius:12px;padding:16px;margin-block:14px}
+.err{color:var(--act);font-weight:700}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav div{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav button{border:0;border-radius:0;min-height:60px;padding:4px;font-size:14px;color:var(--sub);background:none;border-top:4px solid transparent}
+nav button[aria-current]{color:var(--ink);border-top-color:var(--water)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);font-weight:800;border-radius:999px;padding:12px 22px;white-space:nowrap;max-width:calc(100vw - 32px)}
+.pets rect.w{transition:y .4s linear,height .4s linear}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div id="v-today">
+    <div class="pool">
+      <header class="in"><h1>今日の給水</h1><span id="mode"></span></header>
+      <div class="in">
+        <p class="big"><span id="ml">0</span><small>mL</small></p>
+        <div class="pets" id="pets" aria-hidden="true"></div>
+        <p class="eq"><span id="eq"></span><br><span id="eqAll"></span></p>
+      </div>
+    </div>
+    <div class="in">
+      <dl class="nums">
+        <div><dt>今日</dt><dd><span id="pt">0</span><small> pt</small></dd></div>
+        <div><dt>合計</dt><dd><span id="ptAll">0</span><small> pt</small></dd></div>
+        <div><dt>量の合計</dt><dd><span id="lAll">0</span><small> L</small></dd></div>
+      </dl>
+      <p class="note" id="left" style="padding-block:12px"></p>
+    </div>
+    <div class="demo" id="demo" hidden>
+      <section class="in">
+        <h2>給水を再現</h2>
+        <p>置き台にボトルを置いて給水したときの動きを、この画面だけで試せます。数字は見本です。</p>
+        <div class="grid">
+          <label for="dStation">給水機<select id="dStation"></select></label>
+          <label for="dMl">給水する量<select id="dMl"><option value="200">200 mL</option><option value="350" selected>350 mL</option><option value="500">500 mL</option><option value="800">800 mL</option></select></label>
+          <button class="go" id="dFill">給水を再現</button>
+          <button id="dClock">時計を1時間進める</button>
+        </div>
+        <p class="note" id="dNow" style="margin:10px 0 0" aria-live="polite"></p>
+      </section>
+    </div>
+  </div>
+
+  <section class="in" id="v-log" hidden>
+    <h2>給水の履歴</h2>
+    <ol class="log" id="log"></ol>
+    <button id="more" hidden style="margin-top:16px">もっと見る</button>
+  </section>
+
+  <section class="in" id="v-rank" hidden>
+    <h2 id="rankTitle">学部対抗ランキング</h2>
+    <p class="note" id="rankNote" style="margin-bottom:16px"></p>
+    <ol class="rank" id="rank"></ol>
+  </section>
+
+  <section class="in" id="v-bottle" hidden>
+    <h2>マイボトル</h2>
+    <div id="bottle"></div>
+  </section>
+</main>
+<nav aria-label="画面の切り替え"><div>
+  <button data-v="today">今日</button><button data-v="log">履歴</button><button data-v="rank">ランキング</button><button data-v="bottle">ボトル</button>
+</div></nav>
+<div id="toast" role="status" hidden></div>
+
+<script type="module">
+// ==== 設定 ====
+// null の間はデモ（この端末の中だけで動く）。本番では、給水ポイント用に新しく作ったFirebaseプロジェクトの
+// ウェブアプリ設定を入れる（ゲーム用のプロジェクトは使わない）。手順は docs/data-design.md。
+const FB_CONFIG = null;
+const FB_VER = '12.19.0';
+
+const FACULTIES = { let: '文学部', hus: '人間科学部', fl: '外国語学部', law: '法学部', econ: '経済学部', sci: '理学部', med: '医学部', dent: '歯学部', pharm: '薬学部', eng: '工学部', es: '基礎工学部', other: 'その他・教職員' };
+
+/* rules:start  仮ルール。firestore.rules と firmware/carry_station/src/core/points.cpp にも同じものがある */
+const POINTS = 10, COOLDOWN_MS = 60 * 60 * 1000, MAX_PER_DAY = 5;
+const dayKey = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10).replaceAll('-', ''); // 日本時間の日付
+function decidePoints(fills, station, at) { // fills: これまでの給水 [{station, at, points}]
+  const paid = fills.filter(f => f.points > 0);
+  if (paid.filter(f => dayKey(f.at) === dayKey(at)).length >= MAX_PER_DAY) return 0;
+  const last = Math.max(...paid.filter(f => f.station === station).map(f => f.at));
+  return at < last + COOLDOWN_MS ? 0 : POINTS;
+}
+/* rules:end */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = n => n.toLocaleString('ja-JP');
+const litre = ml => (ml / 1000).toFixed(1);
+const jstText = (ms, o) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', ...o }).format(ms);
+const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'; // まぎらわしい i l o u を除く
+const isBottleId = s => /^[0-9a-hjkmnp-tv-z]{16}$/.test(s);
+const randomCode = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => ALPHABET[x % 32]).join('');
+const sum = (a, k) => a.reduce((t, x) => t + x[k], 0);
+const mem = {
+  get(k) { try { return JSON.parse(localStorage.getItem('cmb-' + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('cmb-' + k, JSON.stringify(v)); } catch { /* 保存できなくても動かす */ } },
+};
+
+// 画面に出す内容。store（デモ用／Firebase用）が書き換えて render() を呼ぶ
+const S = {
+  bottle: null,   // { id, faculty, code }
+  today: { ml: 0, points: 0, pointFills: 0 }, total: { ml: 0, points: 0 },
+  fills: [], more: false, stations: {}, ranking: null, error: '',
+};
+const EMPTY = { today: S.today, total: S.total, fills: [], more: false };
+let pending = null; // 登録しようとしているボトル { id, step: 'new' | 'take' | 'check', msg }
+
+// ==== デモ：この端末の中だけで動く ====
+const demoStore = {
+  now() { return Date.now() + this.d.offset; },
+  start() {
+    S.stations = { 'demo-a': '見本の給水機A', 'demo-b': '見本の給水機B', 'demo-c': '見本の給水機C' };
+    this.d = mem.get('demo') || this.seed();
+    $('demo').hidden = false;
+    $('mode').textContent = 'デモ（見本データ）';
+    $('dStation').innerHTML = Object.entries(S.stations).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    $('dFill').onclick = () => this.play();
+    $('dClock').onclick = () => { this.d.offset += 3600e3; this.push(); };
+    this.push();
+  },
+  seed() {
+    const now = Date.now(), f = (h, station, ml, points) => ({ id: randomCode(20), at: now - h * 3600e3, station, ml, points });
+    return {
+      offset: 0, bottle: { id: randomCode(16), faculty: 'eng', code: randomCode(12) },
+      fills: [f(26, 'demo-b', 480, 10), f(29, 'demo-a', 350, 10), f(50, 'demo-a', 510, 10), f(74, 'demo-c', 290, 10)],
+    };
+  },
+  push() {
+    mem.set('demo', this.d);
+    const now = this.now(), all = this.d.fills, day = all.filter(f => dayKey(f.at) === dayKey(now));
+    S.bottle = this.d.bottle;
+    S.fills = all.slice(0, 200);
+    S.today = { ml: sum(day, 'ml'), points: sum(day, 'points'), pointFills: day.filter(f => f.points).length };
+    S.total = { ml: sum(all, 'ml'), points: sum(all, 'points') };
+    $('dNow').textContent = 'デモの時計：' + jstText(now, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    render();
+  },
+  async play() {
+    if (!S.bottle) { show('bottle'); return; }
+    const b = $('dFill'), ml = +$('dMl').value, station = $('dStation').value, start = S.today.ml;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    b.disabled = $('dClock').disabled = true;
+    scrollTo({ top: 0, behavior: 'smooth' });
+    b.textContent = 'ボトルを置きました'; await wait(700);
+    b.textContent = '給水中…';
+    for (let i = 1; i <= 12; i++) { S.today = { ...S.today, ml: start + Math.round(ml * i / 12) }; render(); await wait(150); }
+    b.textContent = '記録しています…'; await wait(500);
+    const at = this.now(), points = decidePoints(this.d.fills, station, at);
+    this.d.fills.unshift({ id: randomCode(20), at, station, ml, points });
+    this.push();
+    arrived({ ml, points });
+    b.textContent = '給水を再現'; b.disabled = $('dClock').disabled = false;
+  },
+  async check() { return 'new'; },
+  async register(id, faculty) {
+    this.d.fills = [];
+    this.d.bottle = { id, faculty, code: randomCode(12) };
+    this.push();
+  },
+  async setFaculty(faculty) { this.d.bottle.faculty = faculty; this.push(); },
+  forget() { this.d.bottle = null; this.d.fills = []; this.push(); },
+  async loadRanking() {
+    const base = { let: 410, hus: 530, fl: 620, law: 380, econ: 450, sci: 690, med: 470, dent: 160, pharm: 240, eng: 880, es: 740, other: 310 };
+    const month = dayKey(this.now()).slice(0, 6), points = { ...base }, ml = {};
+    for (const k in base) ml[k] = base[k] * 36;
+    for (const f of this.d.fills) if (S.bottle && dayKey(f.at).startsWith(month)) { points[S.bottle.faculty] += f.points; ml[S.bottle.faculty] += f.ml; }
+    S.ranking = { month, points, ml };
+  },
+  loadMore() {},
+};
+
+// ==== 本番：Firestoreの変化を受け取る ====
+const liveStore = {
+  now: () => Date.now(), stop: [], count: 20,
+  async start() {
+    const u = f => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${f}.js`;
+    const [A, U, F] = await Promise.all(['app', 'auth', 'firestore'].map(f => import(u(f))));
+    const app = A.initializeApp(FB_CONFIG);
+    Object.assign(this, { U, F, auth: U.getAuth(app), db: F.initializeFirestore(app, {}) });
+    if (FB_CONFIG.emulator) { // テスト用（firebase/tests/app.test.mjs）
+      U.connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      F.connectFirestoreEmulator(this.db, '127.0.0.1', 8080);
+    }
+    F.getDocs(F.collection(this.db, 'stations')).then(q => { q.forEach(d => { S.stations[d.id] = d.data().name; }); render(); }).catch(console.warn);
+    S.bottle = mem.get('bottle');
+    if (S.bottle) await this.watch();
+    setInterval(() => this.day && this.day !== dayKey(Date.now()) && this.watch(), 30e3); // 日付が変わったら今日の分を見直す
+    render();
+  },
+  ref(...p) { return this.F.doc(this.db, 'bottles', ...p); },
+  async signIn() {
+    await this.auth.authStateReady();
+    return this.auth.currentUser || (await this.U.signInAnonymously(this.auth)).user;
+  },
+  // ボトルの状態：new=未登録、mine=自分のもの、take=ほかの端末で登録済み
+  async check(id) {
+    const user = await this.signIn();
+    try {
+      const d = await this.F.getDoc(this.ref(id));
+      if (!d.exists()) return 'new';
+      if (d.data().ownerUid !== user.uid) return 'take';
+      await this.use({ id, faculty: d.data().faculty, code: mem.get('code-' + id) });
+      return 'mine';
+    } catch (e) { if (e.code === 'permission-denied') return 'take'; throw e; }
+  },
+  async register(id, faculty) {
+    const { F } = this, user = await this.signIn(), code = randomCode(12), w = F.writeBatch(this.db);
+    w.set(this.ref(id), { ownerUid: user.uid, faculty, updatedAt: F.serverTimestamp() });
+    w.set(this.ref(id, 'private', 'code'), { hash: await sha256(code) });
+    await w.commit();
+    await this.use({ id, faculty, code });
+  },
+  async takeOver(id, code) {
+    const { F } = this, user = await this.signIn(), w = F.writeBatch(this.db);
+    w.update(this.ref(id), { ownerUid: user.uid, updatedAt: F.serverTimestamp() });
+    w.update(this.ref(id, 'private', 'code'), { code, usedBy: user.uid, usedAt: F.serverTimestamp() });
+    await w.commit();
+    await this.use({ id, faculty: (await F.getDoc(this.ref(id))).data().faculty, code });
+  },
+  async setFaculty(faculty) {
+    await this.F.updateDoc(this.ref(S.bottle.id), { faculty, updatedAt: this.F.serverTimestamp() });
+    S.bottle.faculty = faculty; mem.set('bottle', S.bottle); render();
+  },
+  async use(b) {
+    Object.assign(S, EMPTY, { bottle: b, error: '' });
+    mem.set('bottle', b); if (b.code) mem.set('code-' + b.id, b.code);
+    this.count = 20;
+    await this.watch();
+  },
+  forget() { this.unwatch(); Object.assign(S, EMPTY, { bottle: null, error: '' }); mem.set('bottle', null); render(); },
+  unwatch() { this.stop.forEach(f => f()); this.stop = []; this.day = null; },
+  async watch() {
+    this.unwatch();
+    await this.signIn();
+    const { F } = this, id = S.bottle.id; let first = true, seen = new Set();
+    this.day = dayKey(Date.now());
+    const lost = e => {
+      console.warn(e);
+      if (e.code !== 'permission-denied') { S.error = '通信できません。電波を確認して開き直してください。'; return render(); }
+      this.unwatch(); S.bottle = null; mem.set('bottle', null); // 端末のログインが消えた、または別の端末に引き継いだ
+      startPending(id);
+    };
+    const num = (d, ...k) => Object.fromEntries(k.map(x => [x, d.data()?.[x] ?? 0]));
+    this.stop = [
+      F.onSnapshot(this.ref(id, 'stats', 'total'), d => { S.total = num(d, 'ml', 'points'); render(); }, lost),
+      F.onSnapshot(this.ref(id, 'days', this.day), d => { S.today = num(d, 'ml', 'points', 'pointFills'); render(); }, () => {}),
+      F.onSnapshot(F.query(F.collection(this.db, 'bottles', id, 'fills'), F.orderBy('at', 'desc'), F.limit(this.count)), q => {
+        S.fills = q.docs.map(d => ({ id: d.id, ...d.data() })).map(f => ({ id: f.id, at: f.at.toMillis(), station: f.stationId, ml: f.ml, points: f.points, approx: f.timeApprox }));
+        S.more = q.size >= this.count;
+        S.error = '';
+        const news = S.fills.filter(f => !seen.has(f.id));
+        news.forEach(f => seen.add(f.id));
+        render();
+        if (!first && news.length) arrived({ ml: sum(news, 'ml'), points: sum(news, 'points') });
+        first = false;
+      }, () => {}),
+    ];
+  },
+  loadMore() { this.count += 30; this.watch(); },
+  async loadRanking() {
+    const month = dayKey(Date.now()).slice(0, 6), d = await this.F.getDoc(this.F.doc(this.db, 'rankings', month));
+    S.ranking = { month, points: {}, ml: {}, ...d.data() };
+  },
+};
+const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const store = FB_CONFIG ? liveStore : demoStore;
+
+// ==== 画面 ====
+const PET = 'M34 4h22v14c0 8 18 14 18 34v128a10 10 0 0 1-10 10H26a10 10 0 0 1-10-10V52c0-20 18-26 18-34z';
+$('pets').innerHTML = [0, 1, 2, 3].map(i => `<svg viewBox="0 0 90 194"><clipPath id="c${i}"><path d="${PET}"/></clipPath><path d="${PET}" fill="var(--glass)"/><g clip-path="url(#c${i})"><rect class="w" x="0" width="90" y="190" height="0" fill="var(--water)"/><rect x="24" y="40" width="7" height="140" rx="3" fill="#fff" opacity=".35"/></g><path d="${PET}" fill="none" stroke="var(--ink)" stroke-width="3"/><rect x="31" y="2" width="28" height="11" rx="2" fill="var(--ink)"/></svg>`).join('') + '<p id="petMore"></p>';
+
+function render() {
+  const { today, total, bottle } = S;
+  $('ml').textContent = fmt(today.ml);
+  document.querySelectorAll('#pets .w').forEach((r, i) => {
+    const h = Math.min(Math.max(today.ml / 500 - i, 0), 1) * 168; // 500mL で肩まで満ちる
+    r.setAttribute('y', 190 - h); r.setAttribute('height', h);
+  });
+  $('petMore').textContent = today.ml > 2000 ? `ほか${((today.ml - 2000) / 500).toFixed(1)}本` : '';
+  $('eq').textContent = `500mLペットボトル ${(today.ml / 500).toFixed(1)}本分`;
+  $('eqAll').textContent = `これまでの合計 ${(total.ml / 500).toFixed(1)}本分`;
+  $('pt').textContent = fmt(today.points); $('ptAll').textContent = fmt(total.points); $('lAll').textContent = litre(total.ml);
+  const left = MAX_PER_DAY - today.pointFills;
+  $('left').textContent = S.error || (!bottle ? 'まずボトルを登録してください。ボトルの底のシールにスマホをかざすと始められます。'
+    : left > 0 ? `今日はあと${left}回ポイントが付きます。同じ給水機は1時間に1回です。` : '今日のポイントは上限の5回に届きました。量はこのあとも記録されます。');
+
+  let day = '';
+  $('log').innerHTML = S.fills.map(f => {
+    const d = dayKey(f.at), head = d === day ? '' : `<li class="day">${jstText(f.at, { month: 'long', day: 'numeric', weekday: 'short' })}</li>`;
+    day = d;
+    return `${head}<li><span>${esc(S.stations[f.station] || f.station)}<br><time>${jstText(f.at, { hour: '2-digit', minute: '2-digit' })}${f.approx ? '（時刻は推定）' : ''}</time></span><b>${fmt(f.ml)} mL</b><i>${f.points ? '+' + f.points : '0'} pt</i></li>`;
+  }).join('') || '<li class="day">まだ記録がありません。</li>';
+  $('more').hidden = !S.more;
+  renderBottle();
+}
+
+function renderRanking() {
+  const r = S.ranking;
+  if (!r) { $('rankNote').textContent = 'ランキングを読み込めませんでした。'; return; }
+  $('rankTitle').textContent = `${+r.month.slice(4)}月の学部対抗ランキング`;
+  $('rankNote').textContent = (FB_CONFIG ? '' : 'ほかの学部の数字は見本です。') + '登録したボトルのポイントを、学部ごとに合計しています。';
+  const rows = Object.keys(FACULTIES).map(k => ({ k, p: r.points[k] || 0, ml: r.ml[k] || 0 })).sort((a, b) => b.p - a.p || b.ml - a.ml);
+  const max = Math.max(rows[0].p, 1);
+  $('rank').innerHTML = rows.map(x => `<li class="${x.k === S.bottle?.faculty ? 'me' : ''}"><div><span>${1 + rows.filter(y => y.p > x.p).length}位 ${FACULTIES[x.k]}</span><span>${fmt(x.p)} pt・${litre(x.ml)} L</span></div><div class="bar" style="width:${x.p / max * 100}%"></div></li>`).join('');
+}
+
+const facultySelect = (id, v) => `<select id="${id}">${v ? '' : '<option value="">選んでください</option>'}${Object.entries(FACULTIES).map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+let bottleHtml = '';
+function renderBottle() {
+  let h;
+  const b = S.bottle, codeText = b?.code ? b.code.replace(/(.{4})(?=.)/g, '$1-') : '';
+  if (pending) {
+    h = `<div class="card"><p class="note">読み取ったボトルID</p><p class="id">${esc(pending.id)}</p></div>`;
+    if (pending.step === 'check') h += '<p>確認しています…</p>';
+    if (pending.step === 'new') h += `<div class="grid"><label for="fac">所属（ランキングに使います）${facultySelect('fac')}</label><button class="go" data-do="register">このボトルを登録する</button><button data-do="cancel">やめる</button></div>${b && !FB_CONFIG ? '<p class="note" style="margin-top:10px">デモでは、今の見本の記録は消えます。</p>' : ''}`;
+    if (pending.step === 'take') h += '<p>このボトルは登録済みです。自分のボトルなら、登録したときの引き継ぎコードを入れると続きから使えます。</p><div class="grid" style="margin-top:12px"><label for="code">引き継ぎコード<input id="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="go" data-do="take">引き継ぐ</button><button data-do="cancel">やめる</button></div>';
+    if (pending.step === 'error') h += '<div class="grid"><button data-do="retry">もう一度確認する</button><button data-do="cancel">やめる</button></div>';
+    if (pending.msg) h += `<p class="err" role="alert" style="margin-top:12px">${esc(pending.msg)}</p>`;
+  } else if (b) {
+    h = `<div class="card"><p class="note">登録中のボトルID</p><p class="id">${esc(b.id)}</p></div>
+      <label for="myFac">所属${facultySelect('myFac', b.faculty)}</label>
+      <div class="card"><p class="note">引き継ぎコード</p><p class="id">${esc(codeText || 'この端末には保存されていません')}</p><p class="note">機種変更のときや、しばらく開かずに登録が消えたときに使います。スクリーンショットなどで残してください。</p></div>
+      <button data-do="forget">この端末から登録を外す</button>`;
+  } else {
+    h = '<p>ボトルの底のシールにスマホをかざすと、このアプリが開いて登録できます。</p>';
+  }
+  if (!pending) h += `<div class="card grid"><label for="manual">シールを読めないとき：ボトルIDを入力<input id="manual" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="16文字"></label><button data-do="manual">このIDで進む</button>${FB_CONFIG ? '' : '<button class="go" data-do="tap">シールをかざすのを再現</button>'}<p class="err" id="manualErr" role="alert" hidden>IDは、数字と小文字の16文字です。</p></div>`;
+  if (h !== bottleHtml) $('bottle').innerHTML = bottleHtml = h; // 入力中の文字を消さないように、変わったときだけ書き換える
+}
+
+async function startPending(id) {
+  pending = { id, step: 'check' }; show('bottle'); render();
+  try {
+    const r = await store.check(id);
+    if (r === 'mine') { pending = null; show('today'); } else pending = { id, step: r };
+  } catch (e) { console.warn(e); pending = { id, step: 'error', msg: '通信できませんでした。' }; }
+  render();
+}
+const cleanId = s => s.trim().toLowerCase().replace(/[\s-]/g, '');
+const actions = {
+  async register() {
+    const f = $('fac').value;
+    if (!f) { pending.msg = '所属を選んでください。'; return render(); }
+    await store.register(pending.id, f); pending = null; toast('ボトルを登録しました');
+  },
+  async take() { await store.takeOver(pending.id, cleanId($('code').value)); pending = null; toast('引き継ぎました'); show('today'); },
+  cancel() { pending = null; },
+  retry() { startPending(pending.id); },
+  forget() { store.forget(); toast('この端末から外しました'); },
+  manual() { const id = cleanId($('manual').value); if (isBottleId(id)) startPending(id); else $('manualErr').hidden = false; },
+  tap() { startPending(randomCode(16)); },
+};
+$('bottle').addEventListener('click', async e => {
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  b.disabled = true;
+  try { await actions[b.dataset.do](); render(); }
+  catch (err) {
+    console.warn(err);
+    if (pending) pending.msg = err.code !== 'permission-denied' ? '通信できませんでした。もう一度お試しください。' : pending.step === 'take' ? 'コードが違います。' : 'このボトルは登録できませんでした。';
+    render();
+  }
+  b.disabled = false;
+});
+$('bottle').addEventListener('change', async e => {
+  if (e.target.id !== 'myFac') return;
+  try { await store.setFaculty(e.target.value); toast('所属を変えました。次の給水から反映されます'); }
+  catch (err) { console.warn(err); toast('変更できませんでした'); bottleHtml = ''; render(); }
+});
+$('more').onclick = () => store.loadMore();
+
+let toastTimer;
+function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 4000); }
+const arrived = f => toast(`${fmt(f.ml)} mL 給水　${f.points ? '+' + f.points + ' pt' : '0 pt（回数の上限）'}`);
+
+async function show(v) {
+  document.querySelectorAll('main > *').forEach(x => { x.hidden = x.id !== 'v-' + v; });
+  document.querySelectorAll('nav button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (v === 'rank') { try { await store.loadRanking(); } catch (e) { console.warn(e); S.ranking = null; } renderRanking(); }
+}
+document.querySelector('nav').addEventListener('click', e => { const v = e.target.dataset.v; if (v) { show(v); scrollTo(0, 0); } });
+
+// ==== 開始 ====
+const tapped = new URLSearchParams(location.search).get('b');
+if (tapped !== null) try { history.replaceState(null, '', location.pathname); } catch { /* 埋め込み表示では変えられない */ } // ボトルIDをアドレス欄に残さない
+show('today'); render();
+try {
+  await store.start();
+  if (tapped !== null) {
+    if (!isBottleId(tapped)) { show('bottle'); toast('シールのIDを読み取れませんでした'); }
+    else if (S.bottle?.id !== tapped) startPending(tapped);
+  }
+} catch (e) { console.warn(e); S.error = '通信できません。電波を確認して開き直してください。'; render(); }
+</script>
+</body>
+</html>

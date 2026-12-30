@@ -1,0 +1,13 @@
+{
+  "name": "carry-my-bottle-firebase",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --project demo-carry-my-bottle \"node --test --test-concurrency=1 tests/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.0.0"
+  }
+}

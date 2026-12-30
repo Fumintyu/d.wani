@@ -1,0 +1,11 @@
+# 鍵とパスワード
+firmware/carry_station/config.h
+.env*
+*serviceAccount*.json
+# 自動で作られるもの
+node_modules
+firmware/build/
+.firebaserc
+.firebase/
+*.log
+__pycache__/

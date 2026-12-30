@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ボトルIDの発行</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.6 "Hiragino Sans","Noto Sans JP",Meiryo,sans-serif;max-width:720px;margin:0 auto;padding:20px}
+label{display:block;margin:12px 0;font-weight:700}
+input,button{font:inherit;padding:10px;width:100%;box-sizing:border-box}
+li{margin:12px 0;overflow-wrap:anywhere}li button{width:auto;margin-left:8px;padding:4px 12px}
+</style>
+</head>
+<body>
+<h1>ボトルIDの発行</h1>
+<p>NFCシールに書くURLを作ります。IDは乱数で、どこにも保存・送信しません。1枚のシールに1つずつ使い、使い回さないでください。</p>
+<label>アプリのURL<input id="base" type="url" placeholder="https://（公開したURL）/carry-my-bottle/"></label>
+<label>枚数<input id="n" type="number" min="1" max="200" value="10"></label>
+<button id="go">発行する</button>
+<p id="msg" role="alert"></p>
+<ol id="out"></ol>
+<script>
+const A = '0123456789abcdefghjkmnpqrstvwxyz'; // index.html・firestore.rules・tag.cpp と同じ文字
+const $ = id => document.getElementById(id);
+$('go').onclick = () => {
+  let base;
+  try { base = new URL($('base').value); } catch { base = null; }
+  $('msg').textContent = '';
+  if (!base || base.protocol !== 'https:') { $('msg').textContent = 'https:// から始まるURLを入れてください。'; return; }
+  base.hash = '';
+  const n = Math.min(Math.max(+$('n').value || 1, 1), 200);
+  $('out').replaceChildren(...Array.from({ length: n }, () => {
+    base.search = '?b=' + [...crypto.getRandomValues(new Uint8Array(16))].map(x => A[x % 32]).join('');
+    const li = document.createElement('li'), b = document.createElement('button'), url = base.href;
+    b.textContent = 'コピー';
+    b.onclick = () => navigator.clipboard.writeText(url).then(() => { b.textContent = 'コピー済み'; });
+    li.append(url, b);
+    return li;
+  }));
+  // NTAG213に入るのは137文字（https:// を除く）まで
+  if (base.href.length - 8 > 130) $('msg').textContent = 'URLが長すぎて、NTAG213には入らない可能性があります。';
+};
+</script>
+</body>
+</html>

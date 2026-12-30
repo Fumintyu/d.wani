@@ -1,0 +1,55 @@
+[
+  {
+    "name": "初回は10pt、同じ給水機は1時間たつまで0pt",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-30T01:00:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-30T01:30:00.000Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-30T01:59:59.999Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-30T02:00:00.000Z", "points": 10 }
+    ]
+  },
+  {
+    "name": "1時間は、最後にポイントが付いた給水から数える（0ptの給水では延びない）",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-30T01:00:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-30T01:50:00.000Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-30T02:05:00.000Z", "points": 10 }
+    ]
+  },
+  {
+    "name": "別の給水機なら続けてポイントが付く",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-30T01:00:00.000Z", "points": 10 },
+      { "station": "demo-b", "at": "2026-12-30T01:01:00.000Z", "points": 10 }
+    ]
+  },
+  {
+    "name": "1日5回まで。日本時間の0時に数え直す",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-30T00:00:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-30T02:00:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-30T04:00:00.000Z", "points": 10 },
+      { "station": "demo-b", "at": "2026-12-30T04:10:00.000Z", "points": 10 },
+      { "station": "demo-c", "at": "2026-12-30T04:20:00.000Z", "points": 10 },
+      { "station": "demo-d", "at": "2026-12-30T04:30:00.000Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-30T14:59:59.000Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-30T15:00:00.000Z", "points": 10 }
+    ]
+  },
+  {
+    "name": "日付が変わっても、同じ給水機の1時間は続く（年をまたぐ場合）",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-31T14:50:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-31T15:10:00.000Z", "points": 0 },
+      { "station": "demo-a", "at": "2026-12-31T15:50:00.000Z", "points": 10 }
+    ]
+  },
+  {
+    "name": "別の置き台の記録が遅れて届いても、給水した日の分として数える",
+    "fills": [
+      { "station": "demo-a", "at": "2026-12-30T16:00:00.000Z", "points": 10 },
+      { "station": "demo-b", "at": "2026-12-30T10:00:00.000Z", "points": 10 },
+      { "station": "demo-a", "at": "2026-12-30T17:00:00.000Z", "points": 10 }
+    ]
+  }
+]
