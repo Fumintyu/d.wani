@@ -1,4 +1,4 @@
-# VWP 5人バトル（非公開ファンメイド）用のゲーム管理デバイス
+# 魔女5人バトル用のゲーム管理デバイス
 #
 # 流れ：
 #   1. ロビーで5つのクラスセレクターから1人を選ぶ
@@ -7,11 +7,11 @@
 #   4. 最後にボス戦 → クリアタイムを表示してゲーム終了
 #
 # 必殺技（スキル入力キーで発動・クールダウンあり）：
-#   0 花譜        … 味方全員を回復
-#   1 理芽        … 周囲の敵に範囲ダメージ
-#   2 春猿火      … 自分を加速（ムーブメントモジュレーター）
-#   3 ヰ世界情緒  … 味方全員にシールド付与
-#   4 幸祜        … 一定時間姿を消す
+#   0 アカリ        … 味方全員を回復
+#   1 ライカ        … 周囲の敵に範囲ダメージ
+#   2 ハヤテ      … 自分を加速（ムーブメントモジュレーター）
+#   3 マモリ  … 味方全員にシールド付与
+#   4 オボロ        … 一定時間姿を消す
 
 using { /Fortnite.com/Devices }
 using { /Fortnite.com/Characters }
@@ -28,7 +28,7 @@ witch_battle_manager := class(creative_device):
 
     # ---------- エディタで設定する項目 ----------
 
-    # クラス&チームセレクター（順番：花譜, 理芽, 春猿火, ヰ世界情緒, 幸祜）
+    # クラス&チームセレクター（順番：アカリ, ライカ, ハヤテ, マモリ, オボロ）
     @editable
     ClassSelectors : []class_and_team_selector_device = array{}
 
@@ -56,7 +56,7 @@ witch_battle_manager := class(creative_device):
     @editable
     SkillInput : input_trigger_device = input_trigger_device{}
 
-    # 春猿火の加速用ムーブメントモジュレーター
+    # ハヤテの加速用ムーブメントモジュレーター
     @editable
     SpeedModulator : movement_modulator_device = movement_modulator_device{}
 
@@ -91,7 +91,7 @@ witch_battle_manager := class(creative_device):
     var EnemiesRemaining : int = 0
     var GameStarted : logic = false
 
-    ClassNames : []string = array{"花譜", "理芽", "春猿火", "ヰ世界情緒", "幸祜"}
+    ClassNames : []string = array{"アカリ", "ライカ", "ハヤテ", "マモリ", "オボロ"}
 
     # ---------- 開始 ----------
 
@@ -135,8 +135,8 @@ witch_battle_manager := class(creative_device):
 
         # クリア
         ClearTime := GetSimulationElapsedTime() - StartTime
-        if (Seconds := Floor[ClearTime], Min := Quotient[Seconds, 60], Sec := Mod[Seconds, 60]):
-            ShowAll("ALL CLEAR!  タイム {Min}分{Sec}秒")
+        if (Seconds := Floor[ClearTime], ClearMinutes := Quotient[Seconds, 60], ClearSeconds := Mod[Seconds, 60]):
+            ShowAll("ALL CLEAR!  タイム {ClearMinutes}分{ClearSeconds}秒")
         else:
             ShowAll("ALL CLEAR!")
         Sleep(5.0)
@@ -212,13 +212,13 @@ witch_battle_manager := class(creative_device):
     OnSkillPressed(Agent:agent):void =
         if (ClassIndex := PlayerClass[Agent]):
             Now := GetSimulationElapsedTime()
-            var Last : float = -1000.0
-            if (L := LastSkillTime[Agent]):
-                set Last = L
-            Wait := SkillCooldown - (Now - Last)
-            if (Wait > 0.0):
-                if (Sec := Ceil[Wait]):
-                    ShowTo(Agent, "必殺技はあと {Sec} 秒")
+            var LastUsedAt : float = -1000.0
+            if (PreviousTime := LastSkillTime[Agent]):
+                set LastUsedAt = PreviousTime
+            RemainingTime := SkillCooldown - (Now - LastUsedAt)
+            if (RemainingTime > 0.0):
+                if (RemainingSeconds := Ceil[RemainingTime]):
+                    ShowTo(Agent, "必殺技はあと {RemainingSeconds} 秒")
             else:
                 if (set LastSkillTime[Agent] = Now) {}
                 UseSkill(Agent, ClassIndex)
@@ -234,13 +234,13 @@ witch_battle_manager := class(creative_device):
             4 => spawn{ Stealth(Agent) }
             _ => Print("未設定のクラス")
 
-    # 花譜：味方全員を回復
+    # アカリ：味方全員を回復
     HealTeam(Agent:agent):void =
         for (Player : GetPlayspace().GetPlayers(), Char := Player.GetFortCharacter[]):
             Char.Heal(HealAmount)
-        ShowAll("花譜：みんなを回復！")
+        ShowAll("アカリ：みんなを回復！")
 
-    # 理芽：周囲の敵に範囲ダメージ
+    # ライカ：周囲の敵に範囲ダメージ
     AreaBlast(Agent:agent):void =
         if (Char := Agent.GetFortCharacter[]):
             Center := Char.GetTransform().Translation
@@ -249,24 +249,24 @@ witch_battle_manager := class(creative_device):
                 if (Distance(Center, GuardChar.GetTransform().Translation) <= BlastRadius):
                     GuardChar.Damage(BlastDamage)
                     set Hits += 1
-            ShowTo(Agent, "理芽：範囲攻撃！ {Hits}体にヒット")
+            ShowTo(Agent, "ライカ：範囲攻撃！ {Hits}体にヒット")
 
-    # 春猿火：自分を加速
+    # ハヤテ：自分を加速
     SpeedUp(Agent:agent):void =
         SpeedModulator.Activate(Agent)
-        ShowTo(Agent, "春猿火：スピードアップ！")
+        ShowTo(Agent, "ハヤテ：スピードアップ！")
 
-    # ヰ世界情緒：味方全員にシールド
+    # マモリ：味方全員にシールド
     ShieldTeam(Agent:agent):void =
         for (Player : GetPlayspace().GetPlayers(), Char := Player.GetFortCharacter[]):
             Char.SetShield(Char.GetShield() + ShieldAmount)
-        ShowAll("ヰ世界情緒：みんなにシールド！")
+        ShowAll("マモリ：みんなにシールド！")
 
-    # 幸祜：一定時間姿を消す
+    # オボロ：一定時間姿を消す
     Stealth(Agent:agent)<suspends>:void =
         if (Char := Agent.GetFortCharacter[]):
             Char.Hide()
-            ShowTo(Agent, "幸祜：姿を消した…")
+            ShowTo(Agent, "オボロ：姿を消した…")
             Sleep(StealthSeconds)
             if (Char.IsActive[]):
                 Char.Show()
