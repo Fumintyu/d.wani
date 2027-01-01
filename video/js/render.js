@@ -45,6 +45,13 @@ export function itemBox(p, o, size) {
   return { ...at, w, h, k };
 }
 
+/** 仕上がりに必要な細かさ（長い辺の画素数）。大きすぎる素材を、そのままの大きさで扱わないために使う */
+export function neededSide(p, o, m, s) {
+  const box = o.fit ? clipBox(p, { ...o, scale: 1 }, m.w, m.h) : itemBox(p, { ...o, scale: 1, shape: 'none' }, m);
+  const zoom = o.scale * (o.fit ? 1.18 : 1); // 1.18 … 「動き」で寄るときの分
+  return clamp(Math.ceil(Math.max(box.w, box.h) * zoom * s), 64, Math.max(m.w, m.h));
+}
+
 /** 文字やスタンプが出てくるとき・消えるときの動き */
 function animate(o, u, dur, count) {
   const a = { alpha: 1, scale: 1, dx: 0, dy: 0, shown: Infinity };

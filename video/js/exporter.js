@@ -2,8 +2,9 @@
 
 import * as MB from '../vendor/mediabunny.min.mjs';
 import { Mixer, RATE } from './audio.js';
-import { clipBox, itemBox, Renderer } from './render.js';
+import { free } from './media.js';
 import { srcTime, visibleAt } from './project.js';
+import { neededSide, Renderer } from './render.js';
 import { loadFont } from './text.js';
 import { clamp, makeCanvas, sleep, yieldToUI } from './util.js';
 
@@ -11,7 +12,7 @@ export const SIZES = [
   { id: 480, name: '480p', note: '軽い' },
   { id: 720, name: '720p', note: 'ふつう' },
   { id: 1080, name: '1080p', note: 'きれい' },
-  { id: 2160, name: '4K', note: 'とても細かい' },
+  { id: 2160, name: '4K', note: 'くっきり' },
 ];
 export const QUALITIES = [
   { id: 'light', name: '軽さ優先', bpp: 0.055 },
@@ -84,13 +85,8 @@ function blobTarget() {
   };
 }
 
-/** 仕上がりに必要な細かさだけで素材を読む（大きすぎる素材をそのまま扱わない） */
-function neededSide(p, o, m, s) {
-  const k = o.scale * (o.fit ? 1.18 : 1);
-  const box = o.fit ? clipBox(p, { ...o, scale: 1 }, m.w, m.h) : itemBox(p, { ...o, scale: 1, shape: 'none' }, m);
-  const turned = Math.max(box.w, box.h);
-  return clamp(Math.ceil(turned * k * s), 64, Math.max(m.w, m.h));
-}
+/** 写真を開く。メモリが足りないときは、小さめで開き直す */
+const openPhoto = (m, side) => m.photo(side).catch(() => m.photo(side / 2));
 
 export class ExportCanceled extends Error {}
 
@@ -127,9 +123,10 @@ export async function exportVideo({ p, lay, mediaOf, w, h, fps, bps, onProgress,
     output.addAudioTrack(voice, { maximumPacketCount: Math.ceil(samples / 480) + 200 });
   }
 
-  const renderer = new Renderer(), readers = new Map();
+  const renderer = new Renderer(), readers = new Map(), photos = new Map();
   const on = (e, t) => { const v = visibleAt(lay, t); return v.clips.includes(e) || v.items.includes(e); };
-  const moving = [...lay.clips, ...lay.items].filter((e) => e.o.kind === 'video' && mediaOf(e.o.media));
+  const pick = (kind) => [...lay.clips, ...lay.items].filter((e) => e.o.kind === kind && mediaOf(e.o.media));
+  const moving = pick('video'), still = pick('image');
 
   /** i コマ目から見え続けるあいだの、素材側の時刻 */
   function* stamps(e, m, i) {
@@ -157,10 +154,19 @@ export async function exportVideo({ p, lay, mediaOf, w, h, fps, bps, onProgress,
         if (got.value) r.canvas = got.value.canvas;
         if (r.canvas) now.set(id, { img: r.canvas, w: r.m.w, h: r.m.h });
       }
-      renderer.draw(ctx, p, lay, t, (o) => {
-        const m = mediaOf(o.media);
-        return m?.kind === 'image' ? { img: m.canvas, w: m.w, h: m.h } : now.get(o.id) || null;
-      });
+      // 写真も、出番の少し前に開いて、終わったら手放す
+      for (const e of still) {
+        const { id } = e.o, m = mediaOf(e.o.media);
+        if (!photos.has(id) && e.start < t + 0.6 && e.cut > t) {
+          const job = openPhoto(m, neededSide(p, e.o, m, w / p.w));
+          job.catch(() => {}); // 失敗は、使うときに受け取る
+          photos.set(id, job);
+        }
+        const job = photos.get(id);
+        if (!job) continue;
+        if (e.cut <= t) { free(await job); photos.set(id, null); } else if (on(e, t)) now.set(id, { img: await job, w: m.w, h: m.h });
+      }
+      renderer.draw(ctx, p, lay, t, (o) => now.get(o.id) || null);
       await picture.add(t, 1 / fps);
       if (performance.now() - rest > 40) {
         onProgress?.(((i + 1) / total) * 0.98, canvas);
@@ -200,6 +206,7 @@ export async function exportVideo({ p, lay, mediaOf, w, h, fps, bps, onProgress,
   } finally {
     mixer.close();
     for (const r of readers.values()) r.it.return();
+    for (const job of photos.values()) job?.then(free, () => {});
   }
 }
 
@@ -211,8 +218,8 @@ export async function renderStill({ p, lay, mediaOf, t, w, h }) {
   for (const e of [...now.clips, ...now.items]) {
     const m = e.o.media && mediaOf(e.o.media);
     if (!m) continue;
-    const img = m.kind === 'image' ? m.canvas
-      : (await m.frames(neededSide(p, e.o, m, w / p.w)).getCanvas(m.stamp(srcTime(e.o, at - e.start))))?.canvas;
+    const side = neededSide(p, e.o, m, w / p.w);
+    const img = m.kind === 'image' ? await openPhoto(m, side) : (await m.frames(side).getCanvas(m.stamp(srcTime(e.o, at - e.start))))?.canvas;
     if (img) images.set(e.o.id, { img, w: m.w, h: m.h });
   }
   new Renderer().draw(canvas.getContext('2d', { alpha: false }), p, lay, at, (o) => images.get(o.id) || null);

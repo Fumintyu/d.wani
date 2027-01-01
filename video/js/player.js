@@ -2,8 +2,9 @@
 // 再生の時計には音の時計を使い、映像を音に合わせる。
 
 import { Mixer, RATE } from './audio.js';
+import { Shelf } from './media.js';
 import { pictureKey, soundKey, srcTime } from './project.js';
-import { Renderer } from './render.js';
+import { neededSide, Renderer } from './render.js';
 import { clamp, Emitter, rafOnce, sleep } from './util.js';
 
 const BLOCK = 9600; // 音は0.2秒ずつ作る
@@ -73,7 +74,7 @@ export class Player extends Emitter {
   renderer = new Renderer();
   maxSide = 1280;
   #peek = null; #run = 0; #trial = null; #stills = new Map(); #streams = new Map();
-  #ac = null; #out = null; #nodes = new Set(); #mixer = null; #asleep = false;
+  #photos; #ac = null; #out = null; #nodes = new Set(); #mixer = null; #asleep = false;
   #keys = ['', ''];
 
   constructor(canvas, store) {
@@ -82,9 +83,19 @@ export class Player extends Emitter {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.store = store;
     this.redraw = rafOnce(() => { if (!this.playing) this.#paint(this.#peek ?? this.time); });
+    this.#photos = new Shelf(this.redraw);
     store.on('change', () => this.#changed());
     for (const t of ['media', 'select']) store.on(t, () => this.redraw());
-    store.on('load', () => { this.pause(); this.#clearStills(); this.time = 0; this.emit('time'); });
+    store.on('load', () => { this.reset(); this.emit('time'); });
+  }
+
+  /** 再生をやめて最初に戻し、開いていた素材を手放す */
+  reset() {
+    this.pause();
+    this.#clearStills();
+    this.#photos.clear();
+    this.time = 0;
+    this.#peek = null;
   }
 
   get duration() { return this.store.lay?.duration || 0; }
@@ -142,7 +153,7 @@ export class Player extends Emitter {
     const first = mixer.pull(BLOCK);
     // 最初の音とコマがそろうまで少し待つ（待ちすぎない）
     await Promise.race([
-      Promise.all([ac.state === 'running' || Promise.race([ac.resume(), sleep(500)]), first, ...[...this.#streams.values()].map((s) => s.primed)]),
+      Promise.all([ac.state === 'running' || Promise.race([ac.resume(), sleep(500)]), first, this.#photos.idle, ...[...this.#streams.values()].map((s) => s.primed)]),
       sleep(1500),
     ]);
     if (run !== this.#run) return;
@@ -151,10 +162,14 @@ export class Player extends Emitter {
     if (ac.state === 'running') this.#feed(run, mixer, first, t0, c0);
     // イヤホンなどで音が遅れて聞こえる分、映像も遅らせる
     const lag = clamp(ac.outputLatency || ac.baseLatency || 0, 0, 0.3);
-    let last = -1;
+    let last = -1, now = -1, moved = performance.now();
     const tick = () => {
       if (run !== this.#run) return;
-      const t = Math.max(t0, t0 + clock() - c0 - lag);
+      const was = now;
+      now = clock();
+      if (now !== was) moved = performance.now();
+      else if (performance.now() - moved > 1200) { this.#resetAudio(); return; }
+      const t = Math.max(t0, t0 + now - c0 - lag);
       if (t >= Math.min(this.duration, trial?.to ?? Infinity)) {
         this.time = trial ? Math.min(trial.back, this.duration) : this.duration;
         this.pause();
@@ -195,7 +210,7 @@ export class Player extends Emitter {
 
   /** 書き出し中はプレビューを休ませて、力を書き出しに回す */
   sleep(on) {
-    if (on) { this.pause(); this.#clearStills(); }
+    if (on) { this.pause(); this.#clearStills(); this.#photos.clear(); }
     this.#asleep = on;
     if (!on) this.redraw();
   }
@@ -226,8 +241,18 @@ export class Player extends Emitter {
       this.#ac = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
       this.#out = this.#ac.createGain();
       this.#out.connect(this.#ac.destination);
+      // 電話がかかってきたときなど、音が止められたら再生も止める
+      this.#ac.onstatechange = (e) => { if (this.playing && e.target.state !== 'running') this.pause(); };
     }
     return this.#ac;
+  }
+
+  /** 音の時計が動かなくなったとき（iPhoneで裏に回したあとなど）は、次の再生で作り直す */
+  #resetAudio() {
+    this.#ac.onstatechange = null;
+    this.#ac.close().catch(() => {});
+    this.#ac = null;
+    this.pause();
   }
 
   async #feed(run, mixer, first, t0, c0) {
@@ -259,9 +284,10 @@ export class Player extends Emitter {
     const { lay, mediaOf } = this.store;
     const keep = new Set();
     for (const e of [...lay.clips, ...lay.items]) {
-      if (e.o.kind !== 'video' || e.cut <= t || e.start > t + AHEAD) continue;
+      if (!['video', 'image'].includes(e.o.kind) || e.cut <= t || e.start > t + AHEAD) continue;
       const m = mediaOf(e.o.media);
       if (!m) continue;
+      if (m.kind === 'image') { this.#photo(e.o, m); continue; }
       keep.add(e.o.id);
       if (!this.#streams.has(e.o.id)) {
         this.#streams.set(e.o.id, new FrameStream(m, srcTime(e.o, Math.max(0, t - e.start)), e.o.out, this.maxSide));
@@ -273,6 +299,7 @@ export class Player extends Emitter {
   #paint(t) {
     const { p, lay } = this.store;
     if (!p || this.#asleep) return;
+    this.#photos.turn();
     // 最後のちょうど終わりの時刻には何も映らないので、最後のコマを見せる
     const at = clamp(t, 0, Math.max(0, lay.duration - 0.5 / lay.fps));
     this.renderer.rest = this.playing ? null : this.store.sel;
@@ -283,13 +310,15 @@ export class Player extends Emitter {
   #image(o, u) {
     const m = this.store.mediaOf(o.media);
     if (!m) return null;
-    if (m.kind === 'image') return { img: m.canvas, w: m.w, h: m.h };
+    if (m.kind === 'image') return { img: this.#photo(o, m), w: m.w, h: m.h };
     const t = srcTime(o, u);
     let img;
     if (this.playing) img = this.#streams.get(o.id)?.at(m.stamp(t)) || this.#stills.get(o.id)?.canvas || m.thumbAt(t);
     else img = this.#still(o.id, m, t);
     return img && { img, w: m.w, h: m.h };
   }
+
+  #photo(o, m) { return this.#photos.get(m, neededSide(this.store.p, o, m, this.canvas.width / this.store.p.w)); }
 
   // 止まっているときのコマ。要求が立て続けに来たら、途中は飛ばして最後のものだけ読む
 

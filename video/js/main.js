@@ -4,7 +4,7 @@ import { openExport } from './export-ui.js';
 import { Home, nameOf } from './home.js';
 import { icon } from './icons.js';
 import { Background, MediaError, openMedia } from './media.js';
-import { Panel } from './panel.js';
+import { Panel, SAMPLE } from './panel.js';
 import { Player } from './player.js';
 import { TEXT_STYLES } from './presets.js';
 import {
@@ -84,6 +84,7 @@ async function importFiles(files) {
 
 const saver = {
   copying: 0, warned: false,
+  known: null, // 保存したことのあるプロジェクトのid。まだ何も入れていない新しいものは保存しない
   async media(m) {
     this.copying++;
     this.show('保存中…');
@@ -94,9 +95,10 @@ const saver = {
   later: debounce(() => saver.save(), 700),
   async save() {
     const { p, lay } = store;
-    if (!p || !(p.clips.length || p.items.length || p.audio.length)) return;
+    if (!p || (this.known !== p.id && !(p.clips.length || p.items.length || p.audio.length))) return;
     try {
       await putProject(p, { thumb: cover(), duration: lay.duration });
+      this.known = p.id;
       if (!this.copying && store.p === p) this.show(this.warned ? '' : '保存ずみ');
     } catch (e) { console.warn('保存できませんでした', e); this.fail(e); }
   },
@@ -168,7 +170,7 @@ const actions = {
   },
 
   addText() {
-    const start = startFor(3), o = newText({ text: 'テキスト', ...TEXT_STYLES[0].s, start, out: fitLen(start, 3), y: 0.82 });
+    const start = startFor(3), o = newText({ text: SAMPLE, ...TEXT_STYLES[0].s, start, out: fitLen(start, 3), y: 0.82 });
     store.edit((p) => addItem(p, o));
     store.select(o.id);
     panel.focusText();
@@ -420,7 +422,7 @@ $('#transport').append(
     iconBtn('plus', 'タイムラインを広げる', () => timeline.zoom(1.5), { class: 'wide-only' }), ui.full));
 
 const nameBox = $('#name');
-nameBox.addEventListener('input', () => { store.p.name = nameBox.value.trim(); saver.later(); });
+nameBox.addEventListener('input', () => { store.p.name = nameBox.value.trim(); document.title = titleOf(store.p); saver.later(); });
 nameBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameBox.blur(); });
 
 function showTime() {
@@ -466,7 +468,10 @@ function showFull(on) {
 // ---- 画面の広さに合わせる ----
 
 const roomy = matchMedia('(min-width: 900px) and (min-height: 520px)');
+const typingNow = () => !!document.activeElement?.matches('textarea, input[type=text]');
 function arrange() {
+  // タブレットでキーボードが出て画面が低くなっても、入力中は並びを変えない
+  if (typingNow() && app.classList.contains('wide')) { document.activeElement.addEventListener('blur', () => setTimeout(arrange, 300), { once: true }); return; }
   app.classList.toggle('wide', roomy.matches);
   panel.wide = roomy.matches;
   timeline.setCenter(!roomy.matches);
@@ -481,11 +486,11 @@ if (vv) {
   let tallest = vv.height;
   const fit = () => {
     if (Math.abs(vv.scale - 1) > 0.02) return;
-    const typing = document.activeElement?.matches('textarea, input[type=text]');
+    const typing = typingNow() && !!document.activeElement.closest('.sheet');
     if (!typing) tallest = Math.max(vv.height, window.innerHeight);
     document.documentElement.style.setProperty('--vh', vv.height + 'px');
     document.documentElement.style.setProperty('--vt', vv.offsetTop + 'px');
-    app.classList.toggle('typing', !!typing && vv.height < tallest - 120);
+    app.classList.toggle('typing', typing && vv.height < tallest - 120);
   };
   vv.addEventListener('resize', fit);
   vv.addEventListener('scroll', fit);
@@ -556,11 +561,13 @@ app.addEventListener('drop', (e) => {
 
 // ---- ホームと編集画面の行き来 ----------------------------------------------
 
+const titleOf = (p) => `${nameOf(p)}｜ワニカット`;
+
 function showEditor() {
   homeEl.hidden = true;
   app.hidden = false;
   nameBox.value = store.p.name;
-  document.title = `${nameOf(store.p)}｜ワニカット`;
+  document.title = titleOf(store.p);
   arrange();
   requestAnimationFrame(() => { timeline.measure(true); timeline.fit(); });
   hintOnce();
@@ -608,38 +615,49 @@ const home = new Home(homeEl, {
   open,
 });
 
+let opening = 0; // 開いている途中で「戻る」を押されたら、取りやめる
 async function open(id) {
+  const turn = ++opening;
+  await closeEditor();
   let rec = null;
   try { rec = await getProject(id); } catch (e) { console.warn(e); }
   if (!rec) { history.replaceState(null, '', location.pathname + location.search); await showHome(); toast('保存された動画が見つかりませんでした。', { bad: true }); return; }
-  const stop = loading('開いています…'), p = withDefaults(rec.p), lost = [];
+  const stop = loading('開いています…'), p = withDefaults(rec.p), got = [], lost = [];
   for (const mid of mediaIds(p)) {
+    if (turn !== opening) break;
     try {
       const f = await getMedia(mid);
       if (!f) throw new Error('見つかりません');
       const m = await openMedia({ id: mid, name: f.name, blob: f.blob });
       m.saved = true;
-      store.media.set(mid, m);
-      background.add(m);
+      got.push(m);
     } catch (e) { console.warn('素材を開けませんでした', mid, e); lost.push(mid); }
   }
   stop();
+  if (turn !== opening) { for (const m of got) m.dispose(); return; }
+  for (const m of got) { store.media.set(m.id, m); background.add(m); }
+  saver.known = id;
   begin(p);
   if (lost.length) toast(`素材が${lost.length}個見つかりませんでした。その部分は「差しかえ」で入れ直せます。`, { bad: true });
 }
 
-/** 編集画面を片づけて、ホームに戻る */
+/** 編集中のものを保存して、片づける */
+async function closeEditor() {
+  if (!store.p) return;
+  player.pause();
+  saver.later.cancel();
+  if (!app.hidden) await saver.save();
+  panel.close();
+  store.select(null);
+  store.p = store.lay = null;
+  player.reset();
+  for (const m of store.media.values()) if (m.saved || saver.warned) m.dispose();
+  store.media.clear();
+}
+
 async function showHome() {
-  if (store.p) {
-    player.pause();
-    saver.later.cancel();
-    if (!app.hidden) await saver.save();
-    panel.close();
-    store.select(null);
-    store.p = store.lay = null;
-    for (const m of store.media.values()) if (m.saved || saver.warned) m.dispose();
-    store.media.clear();
-  }
+  opening++;
+  await closeEditor();
   showFull(false);
   app.hidden = true;
   homeEl.hidden = false;
@@ -657,7 +675,12 @@ addEventListener('popstate', () => {
   const id = location.hash.slice(1);
   if (!id) showHome(); else if (store.p?.id !== id) open(id);
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && store.p) { saver.later.cancel(); saver.save(); } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || !store.p) return;
+  player.pause();
+  saver.later.cancel();
+  saver.save();
+});
 addEventListener('beforeunload', (e) => { if (exporting || saver.copying || (store.p && saver.warned)) e.preventDefault(); });
 
 const at = location.hash.slice(1);

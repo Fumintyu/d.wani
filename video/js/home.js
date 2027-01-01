@@ -29,7 +29,8 @@ export class Home {
   constructor(root, go) {
     Object.assign(this, { root, go });
     this.list = h('div', { class: 'cards' });
-    this.past = h('section', { class: 'past', hidden: true, 'aria-label': '編集の続き' }, h('h2', null, '続きから編集'), this.list);
+    this.past = h('section', { class: 'past', hidden: true, 'aria-label': '編集の続き' }, h('h2', null, '続きから編集'), this.list,
+      h('p', { class: 'keep' }, '編集の続きは、このブラウザの中だけに残ります。ブラウザのデータを消したり、長いあいだ開かなかったりすると消えることがあるので、できあがったら書き出しておきましょう。'));
     this.start = btn('film', '動画・写真をえらぶ', () => go.pick(), { class: 'go big' });
     this.mouth = h('div', { class: 'mouth' },
       h('div', { class: 'jaw up', html: `<span class="nose"></span><span class="nose"></span><span class="eye"><i></i></span><span class="eye"><i></i></span>${teeth()}` }),

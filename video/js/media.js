@@ -9,7 +9,9 @@ export class MediaError extends Error {}
 
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp|svg)$/i;
 const CODEC_NAME = { avc: 'H.264', hevc: 'H.265/HEVC', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', prores: 'ProRes' };
-const PHOTO_MAX = 3840; // これより大きい写真は縮めて持つ
+const PHOTO_MAX = 4096; // 写真を開くときの、長い辺の上限
+const PHOTO_STEPS = [720, 1080, 1620, 2430]; // プレビュー用に開く大きさ。拡大のたびに開き直さないよう、段階に分ける
+const PHOTO_HOLD = 24e6; // プレビュー用に開いたままにしておく、写真の画素数の合計
 export const PEAKS = 50; // 波形は1秒を50個に分けて持つ
 
 // コマの時刻はファイル内で丸められていることがある（33.33ms → 34ms など）。
@@ -23,8 +25,14 @@ export class Media {
     Object.assign(this, {
       id: '', name: '', kind: 'video', blob: null, duration: 0, w: 0, h: 0, fps: 0, note: '',
       thumbs: [], peaks: null, hasAudio: false, saved: false,
-      input: null, video: null, audio: null, base: 0, first: 0, alpha: false, rate: 48000, pcm: null, canvas: null,
+      input: null, video: null, audio: null, base: 0, first: 0, alpha: false, rate: 48000, pcm: null,
     }, props);
+  }
+
+  /** 写真を、長い辺が side に収まる大きさで開く。使い終わったら free() で手放す */
+  photo(side) {
+    const k = Math.min(1, Math.min(side, PHOTO_MAX) / Math.max(this.w, this.h));
+    return withImage(this.blob, (img) => shrink(img, this.w * k, this.h * k));
   }
 
   /** コマを取り出す装置。長い辺が maxSide を超えないように縮める */
@@ -63,33 +71,92 @@ export class Media {
 
 // ---- 開く ------------------------------------------------------------------
 
-async function openImage(id, name, blob) {
-  const url = URL.createObjectURL(blob);
+async function withImage(blob, use) {
+  const url = URL.createObjectURL(blob), img = new Image();
+  img.src = url;
   try {
-    const img = new Image();
-    img.src = url;
-    try { await img.decode(); } catch {
-      throw new MediaError(/hei[cf]/i.test(blob.type + name)
-        ? 'このブラウザではHEIC形式の写真を開けません。JPEGに変換してから追加してください。'
-        : 'この画像は開けませんでした。ファイルが壊れているか、対応していない形式です。');
-    }
-    const w0 = img.naturalWidth || 1024, h0 = img.naturalHeight || 1024;
-    const k = Math.min(1, PHOTO_MAX / Math.max(w0, h0));
-    const canvas = makeCanvas(w0 * k, h0 * k);
-    const draw = (c) => {
-      const x = c.getContext('2d');
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(img, 0, 0, c.width, c.height);
-      return c;
-    };
-    draw(canvas);
-    const tk = Math.min(1, 160 / Math.min(w0, h0));
-    return new Media({
-      id, name, blob, kind: 'image', w: canvas.width, h: canvas.height, canvas,
-      thumbs: [{ t: 0, canvas: draw(makeCanvas(w0 * tk, h0 * tk)) }],
-    });
+    await img.decode();
+    return use(img);
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+function shrink(img, w, h) {
+  const c = makeCanvas(w, h), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** 大きな絵のメモリを、すぐに返す */
+export const free = (canvas) => { if (canvas) canvas.width = canvas.height = 0; };
+
+async function openImage(id, name, blob) {
+  try {
+    return await withImage(blob, (img) => {
+      // SVGはどれだけ広げてもぼやけないので、もとの大きさに関係なく大きめとして扱う
+      const k = /svg/i.test(blob.type) ? 2048 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1) : 1;
+      const w = Math.round((img.naturalWidth || 1) * k), t = Math.round((img.naturalHeight || 1) * k), small = Math.min(1, 160 / Math.min(w, t));
+      return new Media({ id, name, blob, kind: 'image', w, h: t, thumbs: [{ t: 0, canvas: shrink(img, w * small, t * small) }] });
+    });
+  } catch {
+    throw new MediaError(/hei[cf]/i.test(blob.type + name)
+      ? 'このブラウザではHEIC形式の写真を開けません。JPEGに変換してから追加してください。'
+      : 'この画像は開けませんでした。ファイルが壊れているか、対応していない形式です。');
+  }
+}
+
+/**
+ * プレビューで使う写真の置き場。大きいまま全部持つとスマホのメモリが足りなくなるので、
+ * 映すときに開き、しばらく映っていないものから手放す
+ */
+export class Shelf {
+  #held = new Map(); #turn = 0;
+  idle = null; // 開いている途中なら、終わるまで待てる Promise
+
+  /** ready() は、新しく開けたときに呼ばれる */
+  constructor(ready) { this.ready = ready; }
+
+  /** 画面を描くたびに呼ぶ。どれがしばらく映っていないかを知るために使う */
+  turn() { this.#turn++; }
+
+  /** いま出せるいちばん細かい絵。side に足りなければ、裏で開いておく */
+  get(m, side) {
+    let s = this.#held.get(m);
+    if (!s) this.#held.set(m, (s = { canvas: null, side: 0, want: 0, turn: 0 }));
+    s.turn = this.#turn;
+    s.want = Math.min(PHOTO_STEPS.find((x) => x >= side) ?? PHOTO_MAX, Math.max(m.w, m.h));
+    if (s.want > s.side) this.idle ??= this.#open().finally(() => { this.idle = null; });
+    return s.canvas || m.thumbAt(0);
+  }
+
+  clear() {
+    for (const s of this.#held.values()) free(s.canvas);
+    this.#held.clear();
+  }
+
+  async #open() {
+    for (;;) {
+      // いちばん最近映したものから1枚ずつ。もう映っていないものは開かない
+      const [next] = [...this.#held].filter(([, s]) => s.want > s.side && s.turn > this.#turn - 3).sort((a, b) => b[1].turn - a[1].turn);
+      if (!next) return;
+      const [m, s] = next, side = s.want;
+      let canvas = null;
+      try { canvas = await m.photo(side); } catch (e) { if (!m.gone) console.warn('写真を開けませんでした', m.name, e); }
+      s.side = side; // 失敗したときも、同じ大きさでは繰り返さない
+      if (canvas && this.#held.get(m) === s) { free(s.canvas); s.canvas = canvas; } else free(canvas);
+      this.#trim();
+      this.ready();
+    }
+  }
+
+  #trim() {
+    let sum = 0;
+    for (const s of [...this.#held.values()].filter((x) => x.canvas).sort((a, b) => b.turn - a.turn)) {
+      sum += s.canvas.width * s.canvas.height;
+      if (sum > PHOTO_HOLD && s.turn < this.#turn - 2) { free(s.canvas); s.canvas = null; s.side = s.want = 0; }
+    }
   }
 }
 

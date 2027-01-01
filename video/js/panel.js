@@ -11,6 +11,9 @@ import { loadFont, textSprite } from './text.js';
 import { btn, iconBtn, Kit } from './ui.js';
 import { clamp, fmtSpan, fmtTime, h, makeCanvas } from './util.js';
 
+/** 文字を足したときに、最初に入っている見本 */
+export const SAMPLE = 'テキスト';
+
 const pct = (v) => `${Math.round(v * 100)}%`;
 const sec = (v) => (v > 0.01 ? `${v.toFixed(1)}秒` : 'なし');
 /** 倍率のつまみ。左右どちらにも同じ感覚で動かせるよう、対数で割りふる */
@@ -276,7 +279,7 @@ const SECTIONS = {
       k.colors({ label: '余白の色', get: () => c.p.bg, set: (v) => { c.p.bg = v; } }),
       h('details', { class: 'keys' }, h('summary', null, 'キーボードの使い方'), h('dl', null, [
         ['スペース', '再生・停止'], ['S', 'いまの位置で分ける'], ['Q / W', 'いまの位置より前 / 後ろを捨てる'], ['Delete', '選んだものを消す'],
-        ['← →', '1コマ動かす'], ['Shift + ← →', '1秒動かす'], ['Ctrl + Z', '元に戻す'], ['Ctrl + Y', 'やり直す'], ['Ctrl + D', '複製'], ['＋ −', 'タイムラインの拡大・縮小'],
+        ['← →', '1コマ動かす'], ['Shift + ← →', '1秒動かす'], ['Ctrl + Z', '元に戻す'], ['Ctrl + Y', 'やり直す'], ['Ctrl + D', '複製'], ['＋ −', 'タイムラインの拡大・縮小'], ['T', '文字を入れる'], ['F', '大きく表示'],
       ].map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b))))),
     ],
   },
@@ -414,6 +417,7 @@ export class Panel {
     store.on('select', () => { if (store.sel) this.#tool = null; this.#show(); });
     store.on('change', () => this.#changed());
     store.on('load', () => { this.#tool = null; this.close(); });
+    store.on('media', () => { if (this.ctx?.blank && this.#kit) this.#draw(); }); // 見本の絵が用意できたら入れ替える
   }
 
   /** 選んでいるものを読み書きする窓口。元に戻すとデータが入れ替わるので、毎回取り直す */
@@ -457,7 +461,9 @@ export class Panel {
       },
       /** 見本に使う、いまの映像の小さな絵 */
       picture(side) {
-        const src = player.imageOf(this.o), w = src?.w || 3, t = src?.h || 2, k = side / Math.min(w, t);
+        const src = player.imageOf(this.o);
+        this.blank = !src; // まだ絵の準備ができていない
+        const w = src?.w || 3, t = src?.h || 2, k = side / Math.min(w, t);
         const pic = makeCanvas(w * k, t * k), x = pic.getContext('2d');
         if (src) x.drawImage(src.img, 0, 0, pic.width, pic.height);
         else { const g = x.createLinearGradient(0, 0, pic.width, pic.height); g.addColorStop(0, '#7fb0d8'); g.addColorStop(0.5, '#d9a37c'); g.addColorStop(1, '#3f6b45'); x.fillStyle = g; x.fillRect(0, 0, pic.width, pic.height); }
@@ -553,8 +559,9 @@ export class Panel {
   focusText() {
     this.show('text');
     const area = this.sheetBody.querySelector('textarea');
-    area?.focus();
-    area?.select();
+    area.focus();
+    // 最初の見本の文字はそのまま打ち替えられるように、書いたあとの文字は続きから直せるようにする
+    if (area.value === SAMPLE) area.select(); else area.setSelectionRange(area.value.length, area.value.length);
   }
 }
 

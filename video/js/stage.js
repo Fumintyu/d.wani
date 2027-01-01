@@ -117,6 +117,7 @@ export class Stage {
     marks.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button')) return;
       e.preventDefault();
+      if (document.getElementById('app').classList.contains('full')) { player.toggle(); return; } // 大きく表示中は、見るだけ
       if (player.playing) { player.pause(); return; }
       if (document.activeElement?.matches('input, textarea')) document.activeElement.blur();
       marks.setPointerCapture(e.pointerId);
