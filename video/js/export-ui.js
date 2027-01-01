@@ -13,9 +13,11 @@ function fileName(p, ext, now = new Date()) {
   return `${(p.name || 'ワニカット').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40)}_${stamp}.${ext}`;
 }
 
-/** 端末に保存する。まわりの環境で保存の方法を差しかえられるよう、window.wanicutSave があればそれを使う */
+/** 端末に保存する。やめたときや、できなかったときは false。置き場所に合わせた保存の方法（index.html の wanicutHost）があれば、それを使う */
 async function saveFile(blob, name) {
-  if (window.wanicutSave) return window.wanicutSave(blob, name);
+  if (window.wanicutHost?.save) {
+    try { return await window.wanicutHost.save(blob, name); } catch (e) { toast(e.message, { bad: true, ms: 12000 }); return false; }
+  }
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a);
   a.click();
@@ -23,7 +25,7 @@ async function saveFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   return true;
 }
-const canShare = (file) => !window.wanicutSave && !!navigator.canShare?.({ files: [file] });
+const canShare = (file) => !window.wanicutHost && !!navigator.canShare?.({ files: [file] });
 
 const REASONS = {
   'no-encoder': 'このブラウザには、この大きさの動画を書き出す機能がありません。小さいサイズにするか、最新のChrome・Edge・Safariで試してください。',
@@ -82,8 +84,7 @@ export function openExport({ store, player, onBusy }) {
     try {
       const canvas = await renderStill({ p, lay, mediaOf, t: player.time, w: p.w, h: p.h });
       const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-      await saveFile(blob, fileName(p, 'png'));
-      toast('いまの場面を画像で保存しました。');
+      if (await saveFile(blob, fileName(p, 'png'))) toast('いまの場面を画像で保存しました。');
     } catch (err) {
       console.error(err);
       toast('画像を作れませんでした。', { bad: true });
@@ -152,7 +153,7 @@ export function openExport({ store, player, onBusy }) {
     url = URL.createObjectURL(out.blob);
     video = h('video', { src: url, controls: true, playsinline: true });
     const save = btn('save', IOS && share ? '「ファイル」に保存' : '動画を保存', async () => {
-      if (await saveFile(out.blob, name) !== false) toast(IOS ? '「ファイル」アプリに保存します。' : `「${name}」を保存しました。`);
+      if (await saveFile(out.blob, name)) toast(IOS ? '「ファイル」アプリに保存します。' : `「${name}」を保存しました。`);
     }, { class: share && IOS ? '' : 'go' });
     const send = share && btn('share', IOS ? '写真に保存・送る' : 'ほかのアプリに送る', async () => {
       try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('共有できませんでした。「保存」を使ってください。', { bad: true }); }

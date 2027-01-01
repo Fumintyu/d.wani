@@ -394,6 +394,7 @@ input[type=range]:focus-visible::-moz-range-thumb { outline: 2.5px solid var(--e
 .tiles.ratio .tile-pic { height: 58px; background: none; }
 .shape { display: grid; place-items: center; border: 2px solid var(--sub); border-radius: 5px; }
 .shape b { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.shape.slim b { font-size: 9.5px; letter-spacing: -.02em; }
 .tiles.ratio .tile[aria-pressed="true"] .tile-pic { box-shadow: none; }
 .tiles.ratio .tile[aria-pressed="true"] .shape { border-color: var(--eye); background: var(--eye); color: var(--eye-ink); }
 @media (hover: hover) { .tile:hover .tile-pic { filter: brightness(1.12); } .tile:hover .tile-name { color: var(--ink); } }

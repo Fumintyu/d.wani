@@ -39,7 +39,7 @@ export class Home {
     root.append(h('main', null,
       h('header', { class: 'home-head' },
         h('h1', { html: LOGO + '<span>ワニカット</span>' }),
-        h('a', { href: '../', class: 'link' }, 'ワニ博士同好会')),
+        h('a', { href: window.wanicutHost?.site || '../', class: 'link' }, 'ワニ博士同好会')),
       h('p', { class: 'lead' }, '動画を切って、つないで、', h('wbr'), '文字と音楽をのせる。', h('br'), 'アプリを入れなくても、', h('wbr'), 'このページだけで作れます。'),
       this.mouth,
       h('p', { class: 'safe' }, h('span', { html: icon('lock') }), '動画はこの端末の中だけで編集します。どこにも送られません。'),

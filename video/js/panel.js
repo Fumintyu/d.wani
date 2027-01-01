@@ -269,7 +269,7 @@ const SECTIONS = {
       k.tiles({
         label: '画面の形', cols: 'ratio', options: RATIOS.map((r) => ({ ...r, name: r.name })),
         get: () => RATIOS.find((r) => r.w === c.p.w && r.h === c.p.h)?.id, set: (_, r) => Object.assign(c.p, { w: r.w, h: r.h }),
-        draw: (r) => h('span', { class: 'shape', style: { aspectRatio: `${r.w}/${r.h}`, [r.w >= r.h ? 'width' : 'height']: r.w === r.h ? '40px' : '54px' } }, h('b', null, r.id)),
+        draw: (r) => h('span', { class: r.h > r.w * 1.5 ? 'shape slim' : 'shape', style: { aspectRatio: `${r.w}/${r.h}`, [r.w >= r.h ? 'width' : 'height']: r.w === r.h ? '40px' : '54px' } }, h('b', null, r.id)),
       }),
       c.p.clips.some((o) => o.media) && k.chips({
         label: '映像の合わせ方（全部まとめて）', options: [['contain', '全体を入れる'], ['cover', '画面いっぱい'], ['blur', 'まわりをぼかす']],

@@ -582,12 +582,15 @@ function hintOnce() {
   toast(roomy.matches ? 'クリップの端をつまむと長さ、真ん中をつかむと順番を変えられます。' : '下の帯は、2本指で広げられます。長押しすると、順番を入れ替えられます。', { ms: 9000 });
 }
 
+// ほかのページの中に埋めこまれているとき。外側の「戻る」とまざらないよう、履歴を増やさない
+const framed = window.self !== window.top;
+
 function begin(p) {
   saver.warned = false;
   saver.show('');
   store.load(p);
   showEditor();
-  if (history.state?.edit !== p.id) history.pushState({ edit: p.id }, '', `#${p.id}`);
+  if (history.state?.edit !== p.id) history[framed ? 'replaceState' : 'pushState']({ edit: p.id }, '', `#${p.id}`);
 }
 
 const home = new Home(homeEl, {
@@ -667,7 +670,7 @@ async function showHome() {
 
 function leave() {
   if (saver.copying) { toast('素材を保存しています。終わるまで、少しだけ待ってください。'); return; }
-  if (history.state?.edit) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showHome(); }
+  if (history.state?.edit && !framed) history.back(); else { history.replaceState(null, '', location.pathname + location.search); showHome(); }
 }
 
 addEventListener('popstate', () => {
@@ -686,8 +689,8 @@ addEventListener('beforeunload', (e) => { if (exporting || saver.copying || (sto
 const at = location.hash.slice(1);
 if (at) { history.replaceState({ edit: at }, '', location.href); open(at); } else showHome();
 
-// 一度開けば、電波がなくても使えるようにする（sw.js が無い場所では何もしない）
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+// 一度開けば、電波がなくても使えるようにする
+if (!framed) navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 // 動作確認のときに、画面の外から中身をのぞけるようにしておく
 window.wanicut = { store, player, timeline, panel, stage, actions, saver };
