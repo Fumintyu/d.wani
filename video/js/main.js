@@ -449,10 +449,10 @@ store.on('change', () => {
 
 // 選択をやめたとき、文字が空のままなら消す
 let chosen = null;
-store.on('select', () => {
+store.on('select', ({ swapped } = {}) => {
   const id = chosen;
   chosen = store.sel;
-  const o = id && id !== chosen && store.p && find(store.p, id)?.o;
+  const o = !swapped && id && id !== chosen && store.p && find(store.p, id)?.o;
   if (o?.kind === 'text' && !o.text.trim()) store.edit((p) => removeById(p, id));
 });
 

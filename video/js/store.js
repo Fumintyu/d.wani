@@ -8,7 +8,7 @@ const UNDO_MAX = 200;
 /**
  * 知らせる合図
  *  change … 動画の内容が変わった
- *  select … 選んでいる部品が変わった
+ *  select … 選んでいる部品が変わった（「元に戻す」で入れ替わったときは { swapped: true } がつく）
  *  media  … 素材の準備が進んだ（小さな絵や波形ができた）
  *  load   … 別のプロジェクトを開いた
  */
@@ -76,16 +76,18 @@ export class Store extends Emitter {
     const { name } = this.p; // 名前の変更は巻き戻さない
     this.p = { ...JSON.parse(s.data), name };
     this.#tag = null;
-    const sel = s.sel && this.has(s.sel) ? s.sel : this.sel;
-    this.sel = sel;
-    this.#changed();
-    this.emit('select');
+    if (s.sel && this.has(s.sel)) this.sel = s.sel;
+    this.#changed(true);
   }
 
-  #changed() {
+  /** swapped … 「元に戻す」「やり直す」で、内容が丸ごと入れ替わったとき */
+  #changed(swapped = false) {
     this.p.updatedAt = Date.now();
     this.lay = layout(this.p);
-    if (this.sel && !this.has(this.sel)) { this.sel = null; this.emit('select'); }
+    const lost = !!this.sel && !this.has(this.sel);
+    if (lost) this.sel = null;
+    // 選んでいるものを先に知らせる。設定の画面が、前の部品のつもりで新しい内容を読んでしまわないように
+    if (lost || swapped) this.emit('select', { swapped });
     this.emit('change');
   }
 
