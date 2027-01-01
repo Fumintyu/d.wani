@@ -66,6 +66,7 @@ function animate(o, u, dur, count) {
 }
 
 export class Renderer {
+  rest = null; // このidの部品は、出てくる動きの途中でも完成した形で描く（止めて調整しているとき用）
   #lab = new ColorLab();
   #layers = {};
   #small = [];
@@ -257,11 +258,12 @@ export class Renderer {
     if (o.kind === 'text') sprite = textSprite(o, maxW, s);
     else if (!(src = image(o, u))) return undefined;
 
-    const a = animate(o, u, e.dur, sprite?.count);
+    const still = o.id === this.rest;
+    const a = animate(still ? { animIn: 'none', animOut: 'none' } : o, u, e.dur, sprite?.count);
     if (sprite && a.shown !== Infinity) sprite = textSprite(o, maxW, s, a.shown);
     const box = itemBox(p, o, src);
     ctx.save();
-    ctx.globalAlpha = clamp(o.opacity * a.alpha * fadeGain(o, u, e.dur), 0, 1);
+    ctx.globalAlpha = clamp(o.opacity * a.alpha * (still ? 1 : fadeGain(o, u, e.dur)), 0, 1);
     ctx.translate(box.x + a.dx * p.w, box.y + a.dy * p.h);
     ctx.rotate(rad(box.rot));
     ctx.scale(a.scale, a.scale);

@@ -5,7 +5,7 @@
 //  audio … 音楽や声。好きな時間に置ける
 //
 // どの部品も「素材の in〜out 秒を speed 倍で使う」という形で長さを持つ。
-// 文字や写真のように元の長さがないものは in を 0、speed を 1 に固定して使う。
+// 文字や写真のように元の長さがないものは speed を 1 に固定し、out - in だけに意味がある。
 
 import { clamp, uid } from './util.js';
 
@@ -37,7 +37,7 @@ const CLIP = {
   fit: 'contain', x: 0, y: 0, scale: 1, rot: 0, flipH: false, flipV: false, move: 'none', trans: null,
 };
 const ITEM = {
-  lane: 0, start: 0, in: 0, out: TEXT_SEC, speed: 1, ...SOUND,
+  lane: 0, start: 0, in: 0, out: TEXT_SEC, speed: 1, follow: true, ...SOUND,
   x: 0.5, y: 0.5, rot: 0, opacity: 1, animIn: 'none', animOut: 'none',
 };
 export const DEFAULTS = {
@@ -49,7 +49,7 @@ export const DEFAULTS = {
   },
   pip: { ...ITEM, ...LOOK, scale: 0.4, shape: 'none', flipH: false, edge: '#ffffff', edgeW: 0 },
   mosaic: { ...ITEM, w: 0.2, h: 0.2, style: 'mosaic', amount: 0.5, shape: 'rect' },
-  audio: { lane: 0, start: 0, in: 0, out: 1, speed: 1, ...SOUND },
+  audio: { lane: 0, start: 0, in: 0, out: 1, speed: 1, follow: false, ...SOUND },
 };
 
 export function createProject(w = 1920, h = 1080) {
@@ -236,8 +236,7 @@ export function trimStart(o, dt) {
   const most = lenOf(o) - MIN_SEC;
   const least = hasSource(o) ? -o.in / o.speed : -MAX_FREE_SEC;
   const d = clamp(dt, least, Math.max(least, most));
-  if (hasSource(o)) o.in += d * o.speed;
-  else o.out -= d;
+  o.in += d * o.speed;
   return d;
 }
 
@@ -247,6 +246,100 @@ export function trimEnd(o, dt, srcLen) {
   const d = clamp(dt, -(lenOf(o) - MIN_SEC), Math.max(0, most));
   o.out += d * o.speed;
   return d;
+}
+
+/** 同じ段の前後の部品にぶつからずに広げられる範囲（秒） */
+export function roomOf(list, o) {
+  const end = o.start + lenOf(o);
+  let min = 0, max = Infinity;
+  for (const x of list) {
+    if (x.id === o.id || x.lane !== o.lane) continue;
+    const a = x.start, b = x.start + lenOf(x);
+    if (b <= o.start + 0.02) min = Math.max(min, b);
+    else if (a >= end - 0.02) max = Math.min(max, a);
+  }
+  return { min, max };
+}
+
+/** 長さや位置を変えた部品が同じ段のものと重なったら、空いている段へ移す */
+export function relane(p, id) {
+  const { list, o } = find(p, id);
+  o.lane = freeLane(p[list], p.fps, o.start, lenOf(o), id, o.lane);
+  packLanes(p[list]);
+}
+
+/** 重なりの一番手前・一番奥へ移す（下の段ほど手前に描かれる） */
+export function toFront(p, id) {
+  const { o } = find(p, id);
+  o.lane = Math.max(...p.items.map((x) => x.lane)) + 1;
+  packLanes(p.items);
+}
+export function toBack(p, id) {
+  const { o } = find(p, id);
+  o.lane = Math.min(...p.items.map((x) => x.lane)) - 1;
+  packLanes(p.items);
+}
+
+/**
+ * 本編の並びや長さを変える操作 fn を行い、重ねた文字などを元の場面についていかせる。
+ * 場面ごとなくなったものは消し、消した数を返す。
+ * sameStart … 素材を入れ替えたクリップのid（素材の時刻ではなく、先頭からの秒数でそろえる）
+ */
+export function withFollowers(p, fn, sameStart = null) {
+  const old = layout(p);
+  const pins = [];
+  for (const list of ['items', 'audio']) {
+    for (const o of p[list]) {
+      const e = o.follow && old.clips.findLast((c) => c.start <= o.start + 1e-6 && o.start < c.end - 1e-6);
+      if (e) pins.push({ list, id: o.id, e, u: o.start - e.start, src: srcTime(e.o, o.start - e.start), end: o.start + lenOf(o) });
+    }
+  }
+  fn(p);
+  const now = new Map(layout(p).clips.map((e) => [e.o.id, e]));
+  let gone = 0;
+  for (const pin of pins) {
+    const o = p[pin.list].find((x) => x.id === pin.id);
+    if (!o) continue;
+    const inside = pin.end <= pin.e.end + 0.1; // 元のクリップの中だけに出ていたか
+    let e = now.get(pin.e.o.id), lost = 0, start;
+    if (e) {
+      const u = e.o.id === sameStart ? pin.u : (pin.src - e.o.in) / e.o.speed;
+      if (u < -1e-6) { lost = -u; start = e.start; } // 出はじめの場面が切り落とされた
+      else if (u < e.dur - 1e-6) start = e.start + u;
+      else if (inside) lost = Infinity;
+      else { lost = u - e.dur; start = e.end; }
+    } else if (!inside) {
+      // クリップごと消えたが、次の場面にもかかっていた → 残った分だけ次の場面の頭から出す
+      e = old.clips.slice(pin.e.i + 1).map((c) => now.get(c.o.id)).find(Boolean);
+      lost = e ? pin.e.end - (pin.end - lenOf(o)) : Infinity;
+      start = e?.start;
+    } else lost = Infinity;
+    if (lenOf(o) - lost < 0.1) {
+      p[pin.list].splice(p[pin.list].indexOf(o), 1);
+      gone++;
+      continue;
+    }
+    if (lost > 0) trimStart(o, lost);
+    o.start = Math.round(start * p.fps) / p.fps;
+  }
+  for (const list of ['items', 'audio']) {
+    // 動いた結果重なったものは、別の段に分ける
+    p[list].forEach((o, i) => { o.lane = freeLane(p[list].slice(0, i), p.fps, o.start, lenOf(o), o.id, o.lane); });
+    packLanes(p[list]);
+  }
+  return gone;
+}
+
+/** 音楽を、動画の終わりまで繰り返し並べる */
+export function repeatAudio(p, id) {
+  const { duration } = layout(p), { o } = find(p, id);
+  let at = o.start + lenOf(o);
+  for (let n = 0; n < 200 && at < duration - 0.05; n++) {
+    const copy = { ...structuredClone(o), id: uid(), start: at, fadeIn: 0 };
+    copy.lane = freeLane(p.audio, p.fps, at, lenOf(copy), copy.id, o.lane);
+    p.audio.push(copy);
+    at += lenOf(copy);
+  }
 }
 
 /** 音の鳴り方に関わる部分だけを取り出した文字列。変わったら再生中の音を作り直す */

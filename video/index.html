@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ワニカット｜ブラウザで動画編集</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="description" content="アプリを入れずに使える動画編集。切って、つないで、文字と音楽をのせて、MP4で書き出せます。動画は端末の外に出ません。">
+<meta name="theme-color" content="#0e1713">
+<meta name="format-detection" content="telephone=no">
+<meta property="og:title" content="ワニカット｜ブラウザで動画編集">
+<meta property="og:description" content="切って、つないで、文字と音楽をのせる。アプリいらずの動画編集。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
+</head>
+<body>
+
+<div id="home" class="home" hidden></div>
+
+<div id="app" class="app" hidden>
+  <header id="head" class="head"></header>
+  <nav id="rail" class="rail" aria-label="追加するもの"></nav>
+  <section id="stage" class="stage" aria-label="プレビュー"></section>
+  <section id="panel" class="panel" aria-label="設定"></section>
+  <div id="transport" class="transport" role="group" aria-label="再生と編集"></div>
+  <section id="timeline" class="timeline" aria-label="タイムライン"></section>
+  <p class="dropper" aria-hidden="true">ここに放りこむと、追加します</p>
+</div>
+
+<div id="loading" class="loading" role="status" hidden><i></i><p></p></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<input id="picker" type="file" hidden>
+
+<div id="trouble" class="trouble" hidden><div><h1>動画を編集できません</h1><p></p></div></div>
+<noscript><p class="trouble">このページを使うには、ブラウザの設定でJavaScriptを有効にしてください。</p></noscript>
+
+<script>
+// 古いブラウザでも動く書き方で、使えないときの案内だけを先に出す
+(function () {
+  var why = '';
+  if (location.protocol === 'file:') {
+    why = 'ファイルを直接開いたため、動きません。インターネット上のページ（https:// から始まるアドレス）から開いてください。';
+  } else if (!('noModule' in document.createElement('script')) || !HTMLScriptElement.supports || !HTMLScriptElement.supports('importmap')
+    || typeof VideoDecoder === 'undefined' || typeof VideoEncoder === 'undefined') {
+    why = 'このブラウザには、動画を編集するための機能がありません。パソコンやAndroidでは最新のChromeかEdge、iPhone・iPadではiOS 16.4以降のSafariで開いてください。LINEやXの中で開いているときは、メニューから「ブラウザで開く」を選んでください。';
+  }
+  if (!why) return;
+  var box = document.getElementById('trouble');
+  box.querySelector('p').textContent = why;
+  box.hidden = false;
+})();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

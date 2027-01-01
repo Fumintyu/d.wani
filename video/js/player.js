@@ -72,7 +72,7 @@ export class Player extends Emitter {
   playing = false;
   renderer = new Renderer();
   maxSide = 1280;
-  #peek = null; #run = 0; #stills = new Map(); #streams = new Map();
+  #peek = null; #run = 0; #trial = null; #stills = new Map(); #streams = new Map();
   #ac = null; #out = null; #nodes = new Set(); #mixer = null; #asleep = false;
   #keys = ['', ''];
 
@@ -83,11 +83,13 @@ export class Player extends Emitter {
     this.store = store;
     this.redraw = rafOnce(() => { if (!this.playing) this.#paint(this.#peek ?? this.time); });
     store.on('change', () => this.#changed());
-    store.on('media', () => this.redraw());
+    for (const t of ['media', 'select']) store.on(t, () => this.redraw());
     store.on('load', () => { this.pause(); this.#clearStills(); this.time = 0; this.emit('time'); });
   }
 
   get duration() { return this.store.lay?.duration || 0; }
+  /** いま画面に出ている時刻（peek 中はその時刻） */
+  get shown() { return this.#peek ?? this.time; }
 
   /** プレビューの大きさ（画素数）を合わせる */
   resize(w, h) {
@@ -115,8 +117,17 @@ export class Player extends Emitter {
 
   toggle() { return this.playing ? this.pause() : this.play(); }
 
+  /** from〜to 秒だけを試しに再生し、終わったら back（省略時は元の位置）に戻る */
+  preview(from, to, back = this.#trial?.back ?? this.time) {
+    this.pause();
+    this.time = clamp(from, 0, this.duration);
+    this.#trial = { back, to };
+    this.play();
+  }
+
   async play() {
     if (this.playing || !this.duration || this.#asleep) return;
+    const trial = this.#trial;
     if (this.time >= this.duration - 0.05) this.time = 0;
     this.playing = true;
     this.#peek = null;
@@ -144,8 +155,8 @@ export class Player extends Emitter {
     const tick = () => {
       if (run !== this.#run) return;
       const t = Math.max(t0, t0 + clock() - c0 - lag);
-      if (t >= this.duration) {
-        this.time = this.duration;
+      if (t >= Math.min(this.duration, trial?.to ?? Infinity)) {
+        this.time = trial ? Math.min(trial.back, this.duration) : this.duration;
         this.pause();
         return;
       }
@@ -164,6 +175,7 @@ export class Player extends Emitter {
   pause() {
     if (!this.playing) return;
     this.playing = false;
+    this.#trial = null;
     this.#run++;
     for (const n of this.#nodes) { n.onended = null; try { n.stop(); } catch { /* まだ鳴り始めていない */ } n.disconnect(); }
     this.#nodes.clear();
@@ -263,6 +275,7 @@ export class Player extends Emitter {
     if (!p || this.#asleep) return;
     // 最後のちょうど終わりの時刻には何も映らないので、最後のコマを見せる
     const at = clamp(t, 0, Math.max(0, lay.duration - 0.5 / lay.fps));
+    this.renderer.rest = this.playing ? null : this.store.sel;
     this.renderer.draw(this.ctx, p, lay, at, (o, u) => this.#image(o, u));
     this.emit('paint');
   }

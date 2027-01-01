@@ -55,7 +55,14 @@ export class Store extends Emitter {
   }
 
   /** つまみから手を離したときなど、ここまでを1回分として区切る */
-  seal() { this.#tag = null; }
+  seal() {
+    // 動かしたあと元の値に戻しただけなら、記録に残さない
+    if (this.#tag && this.#undo.length) {
+      const plain = (data) => JSON.stringify({ ...JSON.parse(data), updatedAt: 0 });
+      if (plain(this.#undo.at(-1).data) === plain(JSON.stringify(this.p))) { this.#undo.pop(); this.emit('change'); }
+    }
+    this.#tag = null;
+  }
 
   get canUndo() { return this.#undo.length > 0; }
   get canRedo() { return this.#redo.length > 0; }
