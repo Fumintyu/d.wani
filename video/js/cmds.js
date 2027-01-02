@@ -70,6 +70,8 @@ export function makeCmds(A) {
     ['flipV', '上下を反転', null, () => A.setProp('flipV', (v) => !v, { label: '上下反転' }), { icon: 'flipV', on: vis }],
     ['matte', '上の文字や図形の形で切り抜く・やめる', null, () => A.matte(), { icon: 'matte', on: vis, check: () => A.matted.length > 0 }],
     ['clearFx', 'エフェクトを全部外す', null, () => A.edit('エフェクトを全部外す', (q) => { for (const c of store.clips) { const x = O.find(q, c.id).c, k = x.fx ? 'fx' : 'afx'; x[k] = []; for (const p of Object.keys(x.k)) if (p.startsWith(k + '.')) delete x.k[p]; } }), { on: has }],
+    ['subclip', '素材の一部を、別の素材として登録…', 'Ctrl+U', () => A.subclip(), { icon: 'subclip', on: () => (A.focus === 'source' && !!A.sm?.media) || store.clips.some((c) => c.media && c.speed > 0) }],
+    ['sameLabel', '同じ色のクリップを全部選ぶ', null, () => A.sameLabel(), { icon: 'paint', on: has }],
     ['match', '素材ビューアーで同じ場面を開く', 'F', () => { const c = store.main?.media ? store.main : A.s.tracks.filter((t) => t.type === 'v').map((t) => O.clipAt(t, A.f)).findLast((x) => x?.media); if (c) A.emit('source', { media: c.media, clip: c, at: A.f }); }],
     ['replace', '素材を別のファイルに入れかえる…', null, () => A.emit('replace'), { on: () => !!store.main?.media }],
     ['reveal', '素材の一覧で見つける', null, () => A.emit('reveal', store.main.media), { on: () => !!store.main?.media }],
@@ -80,6 +82,9 @@ export function makeCmds(A) {
     ['trimIn', '再生位置まで頭を削って詰める', 'Q', () => A.trimTo('in'), { icon: 'cutL', on: any }],
     ['trimOut', '再生位置から後ろを削って詰める', 'W', () => A.trimTo('out'), { icon: 'cutR', on: any }],
     ['extend', '端を再生位置まで動かす', 'E', () => A.extend(), { on: any }],
+    ['trimMode', '切れ目を2画面で見ながら直す（トリム）', 'Shift+T', () => A.trimMode(), { icon: 'split', on: any, check: () => !!A.trimming }],
+    ['join', '切れ目をつなぎ直す', 'Ctrl+J', () => A.join(), { icon: 'join', on: any }],
+    ['joinAll', '切っただけの所を全部つなぐ', null, () => A.joinAll(), { on: any }],
     ['trans', '映像のトランジションをつける', 'Ctrl+D', () => A.addTrans(null, { sound: false }), { icon: 'trans', on: any }],
     ['atrans', '音のトランジションをつける', 'Ctrl+Shift+D', () => A.addTrans(null, { sound: true }), { on: any }],
     ['btrans', '映像と音のトランジションをつける', 'Shift+D', () => A.addTrans(), { on: any }],
@@ -174,7 +179,7 @@ export const BAR = [
   ['ファイル', ['home', null, 'import', 'rec', 'cam', 'capsin', null, 'save', 'versions', 'name', null, 'export', 'still', 'capsout', 'pack', 'xml']],
   ['編集', ['undo', 'redo', null, 'cut', 'copy', 'paste', 'pasteIns', 'pasteAttr', 'dup', null, 'del', 'rdel', null, 'all', 'after', 'none', null, 'find', 'keys', 'prefs']],
   ['クリップ', (A) => ['speed', 'rev', 'freeze', null, { text: 'エフェクト', icon: 'fx', sub: fxMenu(A) }, { text: 'トランジション', icon: 'trans', sub: transMenu(A) }, 'matte', 'pasteAttr', 'clearFx', null, 'gain', 'norm', 'detach', null, { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, null, 'link', 'group', 'ungroup', 'nest', 'off', null, 'rename', 'replace', 'reveal', 'match']],
-  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'seqSet', null, 'multicam', 'flatcam', null, 'addV', 'addA', 'addC', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
+  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', 'trimMode', 'join', 'joinAll', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'seqSet', null, 'multicam', 'flatcam', null, 'addV', 'addA', 'addC', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
   ['追加', ['text', 'black', 'color', 'adjust', null, 'rec', 'cam']],
   ['自動', ['silence', 'scenes', 'beats', null, 'autocap', 'duck', 'syncA', 'multicam', null, 'track', 'stab', 'reframe', null, 'proxy']],
   ['マーカー', ['in', 'out', 'markClip', 'clearIO', 'goIn', 'goOut', null, 'marker', 'nextM', 'prevM', 'clearM', null, 'chapters']],
@@ -186,9 +191,9 @@ const transMenu = (A) => TRANS_CATS.map((cat) => ({ text: cat, sub: TRANS.filter
 
 /** 右クリックの一覧 */
 export function contextMenu(A, kind, e, data = {}) {
-  const { store } = A, at = { x: e.clientX, y: e.clientY }, labels = { text: 'ラベルの色', icon: 'paint', sub: LABELS.map(([v, n]) => ({ text: n, color: v || '#555', run: () => A.setLabel(v) })) };
+  const { store } = A, at = { x: e.clientX, y: e.clientY }, labels = { text: 'ラベルの色', icon: 'paint', sub: [...LABELS.map(([v, n]) => ({ text: n, color: v || '#555', run: () => A.setLabel(v) })), null, 'sameLabel'] };
   const list = {
-    clip: () => { const c = store.main, two = store.sel.size > 1; return ['split', 'dup', 'copy', 'cut', 'pasteAttr', null, 'del', 'rdel', null, c.kind === 'text' && { text: '文字を打ち直す', icon: 'edit', run: () => A.emit('typing', c.id) }, (c.kind === 'seq' || c.seq) && { text: '中を開いて編集する', icon: 'nest', run: () => store.enter(c.seq) }, c.kind === 'seq' && c.cam && { text: 'カメラ', icon: 'cams', sub: camsOf(seqOf(A.p, c.seq)).map((x) => ({ text: `${x.no}．${x.name}`, check: x.id === camOf(seqOf(A.p, c.seq), c), run: () => A.setCam(x.id) })) }, c.cam && 'flatcam', ['video', 'audio', 'seq'].includes(c.kind) && 'speed', c.kind === 'video' && 'freeze', { text: 'エフェクト', icon: 'fx', sub: () => menuOf(A, fxMenu(A)) }, 'trans', isVisual(c) && c.kind !== 'adjust' && 'matte', null, isVisual(c) && { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, store.clips.some((x) => x.kind === 'audio') && 'gain', store.clips.some((x) => isVisual(x) && x.link) && 'detach', null, 'link', two && 'group', c.grp && 'ungroup', 'nest', 'off', null, labels, 'rename', c.media && 'replace', c.media && 'reveal'].filter((x) => x !== false && x !== undefined && x !== ''); },
+    clip: () => { const c = store.main, two = store.sel.size > 1; return ['split', A.seams.length > 0 && 'join', 'dup', 'copy', 'cut', 'pasteAttr', null, 'del', 'rdel', null, c.kind === 'text' && { text: '文字を打ち直す', icon: 'edit', run: () => A.emit('typing', c.id) }, (c.kind === 'seq' || c.seq) && { text: '中を開いて編集する', icon: 'nest', run: () => store.enter(c.seq) }, c.kind === 'seq' && c.cam && { text: 'カメラ', icon: 'cams', sub: camsOf(seqOf(A.p, c.seq)).map((x) => ({ text: `${x.no}．${x.name}`, check: x.id === camOf(seqOf(A.p, c.seq), c), run: () => A.setCam(x.id) })) }, c.cam && 'flatcam', ['video', 'audio', 'seq'].includes(c.kind) && 'speed', c.kind === 'video' && 'freeze', { text: 'エフェクト', icon: 'fx', sub: () => menuOf(A, fxMenu(A)) }, 'trans', isVisual(c) && c.kind !== 'adjust' && 'matte', null, isVisual(c) && { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, store.clips.some((x) => x.kind === 'audio') && 'gain', store.clips.some((x) => isVisual(x) && x.link) && 'detach', null, 'link', two && 'group', c.grp && 'ungroup', 'nest', 'off', null, labels, 'rename', c.media && 'replace', c.media && 'reveal'].filter((x) => x !== false && x !== undefined && x !== ''); },
     gap: () => [{ text: 'すき間を詰める', run: () => A.closeGap() }, 'gaps', null, 'paste'],
     timeline: () => ['paste', null, 'text', 'adjust', null, 'addV', 'addA', 'addC', null, 'snap', 'fit'],
     trans: () => { const { pick } = store, hit = O.find(A.s, pick.id), isA = hit?.t.type === 'a'; return [isA ? { text: '種類', sub: [['power', 'なめらか'], ['gain', '一定の変化'], ['exp', '急な変化']].map(([v, n]) => ({ text: n, check: hit.c[pick.side].type === v, run: () => A.edit('音のトランジション', (q) => { O.find(q, pick.id).c[pick.side].type = v; }) })) } : { text: '別の種類に変える', icon: 'trans', sub: TRANS_CATS.map((cat) => ({ text: cat, sub: TRANS.filter((x) => x.cat === cat).map((x) => ({ text: x.name, run: () => A.swapTrans(x.id) })) })) }, null, { text: 'トランジションを消す', icon: 'trash', danger: true, run: () => A.del() }]; },

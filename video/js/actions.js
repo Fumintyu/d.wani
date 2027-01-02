@@ -88,9 +88,9 @@ export async function relink(A, id) {
   const stop = loading('つないでいます…'), same = (n) => files.find((f) => f.name.toLowerCase() === n?.toLowerCase());
   let n = 0;
   try {
-    const first = same(a?.name) || (files.length === 1 ? files[0] : null);
-    if (first) { await store.relink(id, first); n++; } else toast(`「${a?.name}」と同じ名前のファイルがありませんでした。`, { bad: true });
-    for (const x of store.p.assets) if (x.media !== id && store.missing.has(x.media)) { const f = same(x.name); if (f) { await store.relink(x.media, f).then(() => n++, () => {}); } }
+    const first = same(a?.file) || same(a?.name) || (files.length === 1 ? files[0] : null);
+    if (first) { await store.relink(id, first); n++; } else toast(`「${a?.file || a?.name}」と同じ名前のファイルがありませんでした。`, { bad: true });
+    for (const x of store.p.assets) if (x.media !== id && store.missing.has(x.media)) { const f = same(x.file) || same(x.name); if (f) { await store.relink(x.media, f).then(() => n++, () => {}); } }
   } catch (e) { tell('このファイルは開けませんでした。')(e); } finally { stop(); }
   if (n) { A.player.redraw(); toast(n > 1 ? `${n}個の素材をつなぎ直しました。` : '素材をつなぎ直しました。'); }
 }

@@ -53,6 +53,11 @@ function roleOf(A, t) {
   return voice > all / 2 ? 'voice' : 'music';
 }
 const soundTracks = (A) => O.tracksOf(A.s, 'a').filter((t) => t.clips.length);
+/** 話している所を切るときに、一緒に切るトラック（声・その映像・字幕）。音楽などは切らずに、後ろへ続ける */
+export function speechTracks(A) {
+  const { s } = A, voice = soundTracks(A).filter((t) => roleOf(A, t) === 'voice'), from = voice.length ? voice : s.tracks.filter((t) => t.id === s.tv);
+  return new Set([...O.withLinked(s, from.flatMap((t) => t.clips.map((c) => c.id))).map((id) => O.find(s, id).t), ...from, ...O.tracksOf(s, 'c')].filter((t) => !t.lock).map((t) => t.id));
+}
 
 /** 音の大きさの図。spans は塗る範囲、line は境目（dB）。押すと、その場所を聞ける */
 function graph(A, { lv, f0, thr, spans, color = 'rgba(255, 92, 72, .34)', high = 84, extra, clips = null }) {
@@ -109,6 +114,7 @@ async function silence(A) {
 
 // ---- 場面の変わり目 --------------------------------------------------------
 
+const HOW = [['cut', '切る', '切る'], ['mark', 'マーカーにする', 'マーカーを打つ'], ['part', '場面ごとに素材として登録', '登録する']];
 async function scenes(A) {
   const { s, store } = A, fps = exact(s.fps), pick = store.clips.filter((c) => c.kind === 'video'), l = (pick.length ? pick : (s.tracks.find((t) => t.id === s.tv)?.clips || []).filter((c) => c.kind === 'video')).filter((c) => store.medias.get(c.media) && c.speed);
   if (!l.length) { toast('場面を分けたい動画を選んでください。'); return; }
@@ -141,10 +147,17 @@ async function scenes(A) {
     job.ok.disabled = !cuts.length;
   };
   job.fill(h('p', { class: 'note' }, '絵が大きく変わった所を見つけました。多すぎる・足りないときは、つまみで調整してください。'), knob('見つけやすさ', { min: 0, max: 100, get: () => o.sens, set: (v) => { o.sens = v; find(); }, text: (v) => `${v}%` }), knob('場面のいちばん短い長さ', { min: 0.1, max: 5, step: 0.1, get: () => o.min, set: (v) => { o.min = v; find(); }, text: (v) => `${v.toFixed(1)}秒` }), strip, info,
-    line('見つけた所を', segment({ label: '見つけた所を', items: [['cut', '切る'], ['mark', 'マーカーにする']], get: () => o.how, set: (v) => { o.how = v; job.ok.lastChild.textContent = v === 'cut' ? '切る' : 'マーカーを打つ'; } })),
-    job.foot(o.how === 'cut' ? '切る' : 'マーカーを打つ', () => {
+    line('見つけた所を', segment({ label: '見つけた所を', items: HOW.map(([v, n]) => [v, n]), get: () => o.how, set: (v) => { o.how = v; job.ok.lastChild.textContent = HOW.find((x) => x[0] === v)[2]; } })),
+    job.foot(HOW.find((x) => x[0] === o.how)[2], () => {
       if (!cuts.length) return false;
       save(A, 'scenes', o);
+      if (o.how === 'part') { // 場面ごとに、素材の一覧へ。数が多いので、フォルダーにまとめる
+        const bin = uid(), list = l.flatMap((c) => { const at = [0, ...cuts.filter((x) => x.c === c).map((x) => x.f - c.f).sort((a, b) => a - b), c.n]; return at.slice(1).map((b, i) => ({ media: c.media, from: srcAt(c, at[i] / fps), to: srcAt(c, b / fps), name: `${c.name} 場面${i + 1}` })); });
+        A.edit('場面ごとに素材として登録', (q, p) => { p.bins.push({ id: bin, name: `${l[0].name} の場面`, up: null, at: Date.now() }); }, { tag: 'parts' });
+        A.addParts(list, { bin, quiet: true, tag: 'parts' });
+        undoable(A, `${list.length}個の場面を、素材の一覧のフォルダーに登録しました。`);
+        return true;
+      }
       if (o.how === 'mark') A.edit('場面のマーカー', (q) => { for (const x of cuts) if (!q.marks.some((m) => m.f === x.f)) q.marks.push({ id: uid(), f: x.f, n: 0, name: '場面', note: '', color: '#3f8fd8' }); q.marks.sort((a, b) => a.f - b.f); });
       else A.edit('場面の変わり目で切る', (q) => { for (const x of [...cuts].sort((a, b) => b.f - a.f)) O.razor(q, O.withLinked(q, [x.c.id], { link: prefs.linked }), x.f); });
       undoable(A, `${cuts.length}か所${o.how === 'cut' ? 'で切りました' : 'にマーカーを打ちました'}。`);

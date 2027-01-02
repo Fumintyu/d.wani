@@ -82,7 +82,7 @@ class Stream {
 /** 合図：time … 位置が動いた、state … 再生・停止が切り替わった、paint … 描いた */
 export class Player extends Emitter {
   frame = 0; playing = false; rate = 1; loop = false; scrubSound = true; useProxy = true; volume = 1; cams = false;
-  #peek = null; #run = 0; #stills = new Map(); #streams = new Map(); #photos; #ac = null; #out = null; #nodes = new Set(); #mixers = []; #asleep = false; #plan = null; #range = null; #back = null; #i = 0; #meters = []; #scrub = null; #tick = 0;
+  #peek = null; two = null; twoTo = null; #run = 0; #stills = new Map(); #streams = new Map(); #photos; #ac = null; #out = null; #nodes = new Set(); #mixers = []; #asleep = false; #plan = null; #range = null; #back = null; #i = 0; #meters = []; #scrub = null; #tick = 0;
 
   /** src … { p: プロジェクト, s: 表示中のシーケンス, media(id) } をいつでも返せるもの */
   constructor(canvas, src) {
@@ -105,7 +105,7 @@ export class Player extends Emitter {
   reset(frame = 0) {
     this.pause();
     this.#clearStills();
-    this.#peek = null;
+    this.#look(null);
     this.frame = clamp(frame, 0, this.last);
     this.emit('time');
     this.redraw();
@@ -124,12 +124,18 @@ export class Player extends Emitter {
     f = clamp(Math.round(f), 0, this.last);
     if (f === this.frame && this.#peek === null) return;
     this.frame = f;
-    this.#peek = null;
+    this.#look(null);
     this.emit('time');
     this.redraw();
   }
-  /** 再生位置は動かさずに、別の時刻の絵を見せる（端を調整している間など）。null で戻す */
-  peek(f) { if (this.playing && f !== null) this.pause(); this.#peek = f === null ? null : Math.max(0, Math.round(f)); this.redraw(); }
+  /** 再生位置は動かさずに、別の時刻の絵を見せる（端を調整している間など）。g と2枚の名前も渡すと、並べて見せる。null で戻す */
+  peek(f, g = null, names = []) { if (this.playing && f !== null) this.pause(); this.#look(f, g, names); this.redraw(); }
+  #look(f, g = null, names = []) {
+    const to = (x) => Math.max(0, Math.round(x)), was = this.two;
+    this.#peek = f === null ? null : to(f);
+    this.two = f === null || g === null ? null : { f: [to(f), to(g)], names };
+    if (was || this.two) this.emit('two', this.two);
+  }
 
   toggle() { return this.playing ? this.pause() : this.play(); }
   /** J・L キー：押すたびに速くなる */
@@ -150,7 +156,7 @@ export class Player extends Emitter {
     this.#back = back;
     this.playing = true;
     this.rate = rate;
-    this.#peek = null;
+    this.#look(null);
     this.frame = start;
     const run = ++this.#run;
     this.emit('state');
@@ -395,8 +401,13 @@ export class Player extends Emitter {
     this.#tick = performance.now();
     this.#photos.turn();
     // いちばん後ろでは何も映らないので、最後のコマを見せる
-    const at = clamp(f, 0, Math.max(0, this.length - 1)), lap = this.playing ? this.#frameAt(this.#i)?.lap ?? 0 : 0;
+    const end = Math.max(0, this.length - 1), at = clamp(f, 0, end), lap = this.playing ? this.#frameAt(this.#i)?.lap ?? 0 : 0;
     this.renderer.rest = this.playing ? null : this.rest;
+    if (this.two && this.twoTo && !this.playing) { // 切れ目の前と後ろ。同じクリップの別のコマでも取りちがえないよう、2枚目は別の名前で読む
+      this.two.f.forEach((g, i) => { const cv = this.twoTo[i]; this.renderer.draw(p, s, clamp(g, 0, end), (q) => this.#image(i ? { ...q, key: q.key + '^' } : q, lap), { high: true, tap: i ? null : this.tap }); cv.getContext('2d').drawImage(this.canvas, 0, 0, cv.width, cv.height); });
+      this.emit('paint');
+      return;
+    }
     this.renderer.draw(p, s, at, (q) => this.#image(q, lap), { high: !this.playing, alpha: this.showAlpha, tap: this.tap });
     this.emit('paint');
   }

@@ -8,6 +8,7 @@ const P = {
   matte: '<path d="M4 4.5h16v15H4z" stroke-dasharray="2.4 2.1"/><path d="M7.5 8.5h9M12 8.5V16" stroke-width="3"/>',
   cams: '<rect x="3.5" y="4.5" width="7.6" height="6.4" rx="1" fill="currentColor" fill-opacity=".35"/><rect x="12.9" y="4.5" width="7.6" height="6.4" rx="1"/><rect x="3.5" y="13.1" width="7.6" height="6.4" rx="1"/><rect x="12.9" y="13.1" width="7.6" height="6.4" rx="1"/>',
   join: '<path d="M3.5 7.5h7v9h-7zM13.5 7.5h7v9h-7z"/><path d="M8 12h8M13.6 9.8L16 12l-2.4 2.2M10.4 9.8L8 12l2.4 2.2"/>',
+  subclip: '<path d="M3.5 6.5h17v11h-17z" stroke-opacity=".55"/><path d="M8.5 3.8v16.4M15.5 3.8v16.4"/><path d="M8.5 6.5h7v11h-7z" fill="currentColor" fill-opacity=".35"/>',
   blend: '<circle cx="9.5" cy="12" r="6"/><circle cx="14.5" cy="12" r="6" fill="currentColor" fill-opacity=".3"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   crop: '<path d="M7 3v14h14M3 7h14v14"/>',

@@ -83,7 +83,7 @@ export class Mobile {
     player.on('time', () => { if (!player.playing) sync(); });
     player.on('state', sync);
     A.on('open', (id) => this.open(id));
-    A.on('source', (o) => { this.open('source'); sm.open(o.media ? { media: o.media } : { seq: o.seq }, o); A.setFocus('source'); this.#range(); });
+    A.on('source', (o) => { this.open('source'); sm.open(o.media ? { media: o.media, asset: o.asset } : { seq: o.seq }, o); A.setFocus('source'); this.#range(); });
     A.on('sourced', () => this.#range());
     A.on('insert', (mode) => { if (sm.seq) this.#fromSource(mode === 'insert' ? 'insert' : 'over'); else this.open('bin'); });
     A.on('place', (items, how) => { this.close(); this.place(items, how); });
@@ -129,7 +129,7 @@ export class Mobile {
     if (pick?.kind === 'trans') { const hit = O.find(A.s, pick.id), isA = hit?.t.type === 'a'; return [back(() => store.choose(null)), !isA && t('trans', '種類', () => this.open('effects', { tab: 't' })), go('props', 'tune', '長さ・設定'), t('play', '見てみる', () => this.#show(pick)), cmd('del', 'trash', '消す')]; }
     if (pick?.kind === 'mark') return [back(() => store.choose(null)), go('props', 'edit', '名前・色'), t('goIn', 'ここへ移動', () => A.player.seek(A.s.marks.find((m) => m.id === pick.id)?.f ?? A.f)), cmd('del', 'trash', '消す')];
     if (pick?.kind === 'gap') return [back(() => store.choose(null)), t('ripple', 'すき間を詰める', () => A.closeGap()), cmd('gaps', 'repeat', '全部詰める'), cmd('paste', 'copy', '貼りつけ')];
-    if (pick?.kind === 'edge') return [back(() => store.choose(null)), t('trans', '切りかえ', () => this.open('effects', { tab: 't' })), ...[-5, -1, 1, 5].map((d) => t(d < 0 ? 'prevF' : 'nextF', `${d > 0 ? '+' : ''}${d}コマ`, () => A.trimBy(d))), go('props', 'tune', '動かし方')];
+    if (pick?.kind === 'edge') return [back(() => store.choose(null)), t('trans', '切りかえ', () => this.open('effects', { tab: 't' })), t('split', '2画面で直す', () => { A.trimMode(); this.paint(); }, { on: !!A.trimming }), ...[-5, -1, 1, 5].map((d) => t(d < 0 ? 'prevF' : 'nextF', `${d > 0 ? '+' : ''}${d}コマ`, () => A.trimBy(d))), t('play', '前後を再生', () => A.playCut()), A.seams.length > 0 && t('join', 'つなぎ直す', () => A.join()), go('props', 'tune', '動かし方')];
     if (!c) return [A.cam && go('cams', 'cams', 'カメラ'), go('bin', 'folder', '素材'), t('music', '音', (b) => this.#sounds(b)), go('titles', 'text', '文字', { tab: 't' }), go('caps', 'cc', '字幕'), go('titles', 'smile', 'スタンプ', { tab: 'e' }), go('titles', 'shape', '図形', { tab: 'g' }), go('effects', 'fx', 'エフェクト', { tab: 'v' }), go('color', 'palette', '色'), go('seq', 'ratio', '画面の形'), cmd('rec', 'mic', '録音'), t('sparkle', '自動', (b) => openMenu(menuOf(A, BAR.find((x) => x[0] === '自動')[1]), b, { title: '自動でやってもらう' })), cmd('adjust', 'adjust', '調整レイヤー'), go('mixer', 'volume', 'ミキサー'), go('marks', 'marker', 'マーカー'), go('history', 'history', '記録'), go('scopes', 'graph', 'スコープ'), t('check', 'いくつも選ぶ', () => this.#multi(true)), menu('timeline')];
     const main = O.tracksOf(A.s, 'v')[0], onMain = main.clips.some((x) => x.id === c.id), key = this.#at().on && t('fade', '進み方', (b) => openMenu(EASES.map((x) => ({ text: x.name, run: () => this.#ease(x.e) })), b, { title: '次のキーフレームまでの進み方' })), cut = [cmd('split', 'split', '分割'), cmd('del', 'trash', '消す')], sides = [cmd('trimIn', 'cutL', '前を削る'), cmd('trimOut', 'cutR', '後ろを削る')], layer = onMain ? t('layerUp', '上に重ねる', () => toOver(A)) : ['video', 'image', 'seq', 'color'].includes(c.kind) && t('layerDown', '本編に入れる', () => toMain(A)), fx = t('fx', 'エフェクト', () => this.open(c.fx?.length ? 'fx' : 'effects', { tab: 'v' }));
     switch (c.kind) {
@@ -282,10 +282,10 @@ export class Mobile {
     const { A } = this, { sm } = A, go = (how) => () => this.#fromSource(how);
     this.len = h('b', null, '');
     this.putB = [btn('insert', '本編に入れる', go('insert'), { class: 'go' }), btn('layerUp', '上に重ねる', go('over')), btn('music', '音だけ', go('a'))];
-    const el = h('div', { class: 'm-src' }, sm.el, h('div', { class: 'm-sr' }, btn('markIn', 'ここから', () => { sm.mark('in'); this.#range(); }), sm.play, btn('markOut', 'ここまで', () => { sm.mark('out'); this.#range(); })), h('div', { class: 'm-sr' }, sm.time, this.len, iconBtn('reset', '範囲を消して全部使う', () => { sm.clear(); this.#range(); })), h('div', { class: 'm-sr put' }, this.putB));
+    const el = h('div', { class: 'm-src' }, sm.el, h('div', { class: 'm-sr' }, btn('markIn', 'ここから', () => { sm.mark('in'); this.#range(); }), sm.play, btn('markOut', 'ここまで', () => { sm.mark('out'); this.#range(); })), h('div', { class: 'm-sr' }, sm.time, this.len, this.subB = iconBtn('subclip', 'この範囲を別の素材として登録', () => { A.setFocus('source'); A.run('subclip'); }), iconBtn('reset', '範囲を消して全部使う', () => { sm.clear(); this.#range(); })), h('div', { class: 'm-sr put' }, this.putB));
     return { el, show: () => { sm.show(); this.#range(); }, hide: () => sm.pause() };
   }
-  #range() { if (!this.len) return; const { sm } = this.A, { seq: s, media: m } = sm; if (!s) return; const a = s.in ?? 0, b = Math.min(s.out ?? sm.len, sm.len); this.len.textContent = `使う長さ ${this.A.sec ? ((b - a) / (s.fps || 30)).toFixed(1) : ''}秒`; this.putB[0].hidden = this.putB[1].hidden = m?.kind === 'audio'; this.putB[2].hidden = !(m?.kind === 'audio' || m?.info?.audio); this.putB[2].lastChild.textContent = m?.kind === 'audio' ? '再生位置に入れる' : '音だけ'; }
+  #range() { if (!this.len) return; const { sm } = this.A, { seq: s, media: m } = sm; if (!s) return; const a = s.in ?? 0, b = Math.min(s.out ?? sm.len, sm.len); this.len.textContent = `使う長さ ${this.A.sec ? ((b - a) / (s.fps || 30)).toFixed(1) : ''}秒`; this.putB[0].hidden = this.putB[1].hidden = m?.kind === 'audio'; this.subB.hidden = !m || m.kind === 'image' || (s.in === null && s.out === null); this.putB[2].hidden = !(m?.kind === 'audio' || m?.info?.audio); this.putB[2].lastChild.textContent = m?.kind === 'audio' ? '再生位置に入れる' : '音だけ'; }
   #fromSource(how) { const { A } = this, x = A.sm.item(how === 'a' && A.sm.media?.kind !== 'audio' ? 'a' : null); if (!x) return; this.close(); this.place([x], how === 'a' ? 'insert' : how); }
 
   // ---- 文字を打つ ----

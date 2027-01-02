@@ -6,14 +6,14 @@ import { afxDefaults, afxOf, AFX_PRESETS } from './dsp.js';
 import { renderStill } from './exporter.js';
 import { fxDefaults, fxOf } from './fx.js';
 import { gradeDefaults, lookOf } from './grade.js';
-import { camOf, clipsFrom, createSeq, isVisual, lengthOf, newClip, seqOf, settingsFrom, TEXT, typeOf } from './model.js';
+import { camOf, clipsFrom, createSeq, isVisual, lengthOf, newClip, seqOf, settingsFrom, srcAt, TEXT, typeOf } from './model.js';
 import { camAt, camClips, camsOf, flatten, setCam, setMulti, setSound, switchCam } from './multi.js';
 import * as O from './ops.js';
 import { Player } from './player.js';
 import { fromTemplate, STYLE_KEYS, styleOf } from './presets.js';
 import { loadFont } from './fonts.js';
 import { prefs, Store } from './store.js';
-import { exact, nearFrame, timecode } from './time.js';
+import { exact, nearestFps, nearFrame, timecode } from './time.js';
 import { transDefaults, transOf } from './trans.js';
 import { askText, carry, toast } from './ui.js';
 import { clamp, Emitter, h, makeCanvas, uid } from './util.js';
@@ -37,6 +37,9 @@ export class App extends Emitter {
     this.player = new Player(canvas, { get p() { return store.p; }, get s() { return store.s; }, media: store.media });
     const { player } = this;
     player.loop = prefs.loop; player.scrubSound = prefs.scrub; player.useProxy = prefs.proxy; player.setVolume(prefs.volume); player.showAlpha = prefs.transparent;
+    // 切れ目の2画面は、ほかのものを選んだら閉じる。再生し終わったら、また出す
+    store.on('select', () => { if (store.pick?.kind === 'edge') { if (this.trimming && !player.playing) this.#atCut(); } else if (this.trimming || (player.two && !store.dragging)) { this.trimming = false; player.peek(null); } });
+    player.on('state', () => { if (!player.playing && this.trimming) queueMicrotask(() => { if (!player.playing && this.trimming) this.#atCut(); }); });
     player.renderer.luts && store.on('lut', (id) => { player.renderer.luts.set(id, store.luts.get(id)); player.renderer.forgetLut(id); player.redraw(); });
     store.busy = () => player.playing || this.busy;
     store.thumb = () => this.#thumb();
@@ -87,6 +90,7 @@ export class App extends Emitter {
     if (pick?.kind === 'trans') { this.edit('トランジションを消す', (q) => { O.setTrans(q, pick.id, pick.side, null); }); store.choose(null); return; }
     if (pick?.kind === 'gap') { this.edit('すき間を詰める', (q) => (O.closeUp(q, pick.f, pick.e, new Set([pick.t])) ? true : false)) || toast('ほかのトラックのクリップと音ずれするため、詰められません。'); store.choose(null); return; }
     if (pick?.kind === 'mark') { this.edit('マーカーを消す', (q) => { q.marks = q.marks.filter((m) => m.id !== pick.id); }); store.choose(null); return; }
+    if (pick?.kind === 'edge') { this.join(); return; }
     if (pick?.kind === 'key') { this.edit('キーフレームを消す', (q) => { const c = O.find(q, pick.id)?.c; if (c) for (const t of pick.ts) delKey(c, pick.path, t); }); store.pick = null; store.emit('select'); return; }
     if (!store.sel.size) { toast('消したいクリップを選んでください。'); return; }
     const ids = [...store.sel], at = Math.min(...store.clips.map((c) => c.f));
@@ -116,13 +120,71 @@ export class App extends Emitter {
     const d = f - (side === 'in' ? c.f : O.endOf(c));
     if (!this.edit('端を再生位置まで', (q) => (O.trim(q, store.env, O.sameEdge(q, id, side, prefs.linked), side, d, mode) ? true : false))) toast('これ以上は伸ばせません。');
   }
+  /** ids（同じ所にある端）の、切れ目の前と後ろの絵を並べて見せる。片方が空いていれば、クリップの端だけ */
+  peekCut(ids, side) {
+    const l = ids.map((id) => O.find(this.s, id)).filter(Boolean), hit = l.find((x) => x.t.type === 'v') || l[0];
+    if (!hit) return;
+    const { c, t } = hit, f = side === 'in' ? c.f : O.endOf(c), pair = t.type === 'v' && f > 0 && t.clips.some((x) => x !== c && (side === 'in' ? O.endOf(x) : x.f) === f);
+    if (pair) this.player.peek(f - 1, f, ['前の終わり', '次の始まり']); else this.player.peek(side === 'in' ? f : f - 1);
+  }
+  /** 切れ目を2画面で見ながら、細かく直す（トリム）。切れ目を選んでいなければ、再生位置にいちばん近いものを選ぶ */
+  trimMode() {
+    const { store, s } = this;
+    if (this.trimming && store.pick?.kind === 'edge') { store.select([]); return; }
+    if (store.pick?.kind !== 'edge') {
+      const on = store.clips.filter((c) => this.s.tracks.some((t) => !t.lock && t.type !== 'c' && t.clips.includes(c))), l = (on.length ? on : s.tracks.find((t) => t.id === s.tv && !t.lock)?.clips || []).flatMap((c) => [{ c, side: 'in', f: c.f }, { c, side: 'out', f: O.endOf(c) }]), two = ({ c, side, f }) => O.find(s, c.id).t.clips.some((x) => x !== c && (side === 'in' ? O.endOf(x) : x.f) === f);
+      // 前後にクリップがある切れ目を先に選ぶ
+      const e = l.sort((a, b) => Math.abs(a.f - this.f) - Math.abs(b.f - this.f) || two(b) - two(a))[0];
+      if (!e) { toast('直したい切れ目の近くに、再生位置を合わせてください。'); return; }
+      store.choose({ kind: 'edge', id: e.c.id, side: e.side, mode: two(e) ? 'roll' : 'ripple' });
+    }
+    this.trimming = true;
+    this.#atCut();
+  }
+  #atCut() { const { pick } = this.store; if (pick?.kind !== 'edge' || !O.find(this.s, pick.id)) { this.trimming = false; return; } this.peekCut(O.sameEdge(this.s, pick.id, pick.side, prefs.linked), pick.side); }
+  /** いまの状態でつなぎ直せる切れ目。切れ目を選んでいればそこ、クリップを選んでいればその間か両どなり、なければ再生位置にいちばん近い所 */
+  get seams() {
+    const { s, store } = this, { pick } = store, ok = (a, b) => O.seam(s, a, b) > 0;
+    if (pick?.kind === 'edge') { const ids = new Set(O.sameEdge(s, pick.id, pick.side, prefs.linked)); return O.cutsIn(s, (a, b) => (pick.side === 'in' ? ids.has(b.id) : ids.has(a.id)) && ok(a, b)); }
+    const sel = store.sel, among = O.cutsIn(s, (a, b) => sel.has(a.id) && sel.has(b.id) && ok(a, b));
+    if (among.length || sel.size) return among.length ? among : O.cutsIn(s, (a, b) => (sel.has(a.id) || sel.has(b.id)) && ok(a, b));
+    const near = O.cutsIn(s, (a, b) => Math.abs(b.f - this.f) <= this.sec(1)).sort((x, y) => Math.abs(x[1].f - this.f) - Math.abs(y[1].f - this.f));
+    return near.filter(([a, b]) => b.f === near[0][1].f && ok(a, b));
+  }
+  /** 切っただけの所をつなぎ直して、1つのクリップに戻す */
+  join() {
+    const l = this.seams, odd = l.filter(([a, b]) => O.seam(this.s, a, b) === 1).length;
+    if (!l.length) { toast('つなぎ直せる切れ目がありません。同じ素材が、途切れずに続いている所だけつなげます。'); return; }
+    const keep = [...new Set(l.map(([a]) => a.id))], at = l[0][1].f;
+    let n = 0;
+    this.edit('切れ目をつなぎ直す', (q) => { n = O.heal(q, l.map(([a, b]) => [a.id, b.id])); return n > 0; });
+    if (!n) return;
+    this.store.select(keep.filter((id) => O.find(this.s, id)), { link: prefs.linked });
+    if (!this.player.playing && Math.abs(this.f - at) > this.sec(3)) this.player.seek(at);
+    if (odd) toast('前後で設定がちがったので、前のクリップの設定にそろえました。', { ms: 4200 });
+  }
+  /** 設定も同じまま切れている所を、全部つなぎ直す */
+  joinAll() {
+    const l = O.cutsIn(this.s, (a, b) => O.seam(this.s, a, b) === 2);
+    if (!l.length) { toast('切っただけの所はありません。'); return; }
+    this.edit('切っただけの所を全部つなぐ', (q) => { O.heal(q, l.map(([a, b]) => [a.id, b.id])); });
+    this.store.select([]);
+    toast(`${l.length}か所をつなぎ直しました。`);
+  }
+  /** 選んでいるクリップと同じ色（ラベル）のものを、全部選ぶ */
+  sameLabel() {
+    const on = new Set(this.store.clips.map(colorOf)), ids = O.allClips(this.s).filter((c) => on.has(colorOf(c))).map((c) => c.id);
+    this.store.select(ids, { link: false });
+    toast(`同じ色のクリップを${ids.length}個選びました。`, { ms: 1800 });
+  }
+  /** 直している切れ目の、前後1.5秒を再生する */
+  playCut() { const { pick } = this.store, c = pick?.kind === 'edge' && O.find(this.s, pick.id)?.c, f = c && (pick.side === 'in' ? c.f : O.endOf(c)), m = this.sec(1.5); if (c) this.player.preview(Math.max(0, f - m), Math.min(lengthOf(this.s), f + m), this.player.frame); }
   /** 選んでいる切れ目を1コマずつ動かす */
   trimBy(d) {
     const { pick } = this.store;
     if (pick?.kind !== 'edge') return this.nudge(d);
     const g = this.edit('端を調整', (q) => O.trim(q, this.store.env, O.sameEdge(q, pick.id, pick.side, prefs.linked), pick.side, d, pick.mode) !== 0, { tag: 'trimby' });
-    const c = O.find(this.s, pick.id)?.c;
-    if (g && c) this.player.peek(pick.side === 'in' ? c.f : O.endOf(c) - 1);
+    if (g) this.#atCut(); else toast('これ以上は動かせません。', { ms: 1400 });
   }
   /** Ctrl＋矢印：切れ目を選んでいればそれを、そうでなければ画面の上の位置を動かす */
   shift(dx, dy) {
@@ -200,6 +262,9 @@ export class App extends Emitter {
     });
     if (!ok) return [];
     this.store.select(ids, { link: false });
+    // 置いたら、次のキー操作はタイムラインに効くように
+    this.setFocus('timeline');
+    if (this.bin?.el.contains(document.activeElement)) this.tl?.body?.focus({ preventScroll: true });
     if (seek) this.player.seek(mode === 'end' ? O.find(this.s, ids[0]).c.f : f === null ? end : f);
     if (changed) { this.emit('size'); toast(`画面を素材に合わせました（${changed.now.w}×${changed.now.h}・${changed.now.fps}コマ）。`, { action: { text: '元の大きさに', run: () => this.edit('画面の設定', (q) => { Object.assign(q, { w: changed.was.w, h: changed.was.h, fixed: true }); }) } }); }
     return ids;
@@ -220,9 +285,39 @@ export class App extends Emitter {
     let l = clipsFrom(m, q.fps, { from: it.from ?? 0, to: it.to ?? m.duration });
     if (m.kind === 'image') l[0].n = nearFrame(prefs.still, q.fps);
     if (it.part) l = l.filter((c) => typeOf(c.kind) === it.part).map((c) => ({ ...c, link: null }));
-    const a = this.p.assets.find((x) => x.media === m.id);
+    const a = this.p.assets.find((x) => x.id === it.asset) || this.store.assetOf(m.id);
     return l.map((c) => ({ ...c, name: a?.name?.replace(/\.[^.]+$/, '') || c.name, label: a?.label || '' }));
   }
+  /** 素材の一部を、名前をつけて別の素材として登録する。list … { media, from, to（秒）, name } */
+  addParts(list, { bin, quiet = false, tag } = {}) {
+    const made = list.map((x) => {
+      const m = this.store.medias.get(x.media), a = m && this.store.assetOf(x.media);
+      if (!a || m.kind === 'image') return null;
+      const fps = m.kind === 'video' ? exact(nearestFps(m.fps) || 30) : 30, lo = clamp(Math.round(Math.min(x.from, x.to) * fps), 0, Math.max(0, Math.floor(m.duration * fps) - 1)), hi = clamp(Math.round(Math.max(x.from, x.to) * fps), lo + 1, Math.max(lo + 1, Math.ceil(m.duration * fps)));
+      return { id: uid(), media: x.media, name: x.name, bin: bin !== undefined ? bin : a.bin || null, label: x.label ?? a.label ?? '', note: '', at: Date.now(), sub: true, in: lo, out: hi };
+    }).filter(Boolean);
+    if (!made.length) { toast('動画や音の、使う範囲を決めてから登録してください。'); return []; }
+    this.edit(made.length > 1 ? `素材の一部を${made.length}個登録` : '素材の一部を登録', (q, p) => { p.assets.push(...made.map((x) => ({ ...x }))); }, { tag });
+    if (!quiet) toast(made.length > 1 ? `${made.length}個を、別の素材として登録しました。` : `「${made[0].name}」を、別の素材として登録しました。`, { action: { text: '見る', run: () => this.emit('reveal', made[0].id) } });
+    return made.map((x) => x.id);
+  }
+  /** 素材ビューアーで決めた範囲か、タイムラインで選んだクリップの範囲を、別の素材にする */
+  async subclip() {
+    const { store, sm } = this, src = this.focus === 'source' && sm?.media && sm.seq;
+    if (src) {
+      if (src.in === null && src.out === null) { toast('先に、素材ビューアーで使う範囲（イン・アウト）を決めてください。'); return; }
+      const x = sm.item(), base = store.assetOf(x.media)?.name.replace(/\.[^.]+$/, '') || '素材', name = await askText({ title: '素材の一部を登録', value: this.freeName(base), ok: '登録' });
+      if (name) this.addParts([{ ...x, name }]);
+      return;
+    }
+    const fps = exact(this.s.fps), seen = new Set(), l = store.clips.filter((c) => c.media && c.speed > 0).sort((a, b) => a.f - b.f || (a.kind === 'audio') - (b.kind === 'audio')).filter((c) => { const k = c.link || c.id; if (seen.has(k)) return false; seen.add(k); return true; });
+    if (!l.length) { toast('登録したい動画や音のクリップを選んでください。'); return; }
+    if (l.length === 1) { const c = l[0], name = await askText({ title: '素材の一部を登録', value: this.freeName(c.name), ok: '登録' }); if (name) this.addParts([{ media: c.media, from: c.in, to: srcAt(c, c.n / fps), name }]); return; }
+    const n = new Map();
+    this.addParts(l.map((c) => { const i = (n.get(c.name) || 0) + 1; n.set(c.name, i); return { media: c.media, from: c.in, to: srcAt(c, c.n / fps), name: `${c.name} ${i}`, label: c.label }; }));
+  }
+  /** ほかの素材と重ならない名前（〜 2、〜 3 …） */
+  freeName(base) { const have = new Set(this.p.assets.map((a) => a.name)); base = base.replace(/ \d+$/, ''); for (let i = 1; ; i++) { const n = `${base} ${i}`; if (!have.has(n)) return n; } }
   /** 作ったクリップを、再生位置の空いているトラックに重ねる */
   over(clips, { label, f = this.f, from = null, seek = false } = {}) {
     let ids;

@@ -92,7 +92,7 @@ export class CamPanel {
 /** 使う映像と合わせ方を選んで、カメラの束を作る。タイムラインで重ねたクリップを選んでいれば、その並びのまま束にする */
 export function makeCams(A) {
   if (A.toCams()) { toast('選んだクリップを、いまの並びのままカメラの束にしました。', { action: { text: '元に戻す', run: () => A.store.undo() } }); return; }
-  const { store } = A, all = A.p.assets.map((a) => ({ a, m: store.medias.get(a.media) })).filter((x) => x.m && (x.m.kind === 'video' || x.m.kind === 'audio'));
+  const { store } = A, all = A.p.assets.map((a) => ({ a, m: store.medias.get(a.media) })).filter((x) => x.m && store.assetOf(x.a.media) === x.a && (x.m.kind === 'video' || x.m.kind === 'audio'));
   if (all.filter((x) => x.m.kind === 'video').length < 2) { toast('同じ場面を撮った動画を、2つ以上読みこんでから使ってください。', { bad: true }); return; }
   const sel = (A.bin?.picked || []).map((x) => x.a?.id).filter(Boolean), use = all.filter((x) => sel.includes(x.a.id));
   let how = null, sound = null, put = true;

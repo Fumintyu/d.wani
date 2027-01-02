@@ -18,7 +18,7 @@ import { $, h } from './util.js';
 const root = $('#app'), homeEl = $('#home'), framed = !!window.wanicutHost || window !== window.top;
 const A = new App(h('canvas', { class: 'stage-pic' })), { store, player } = A;
 A.cmds = makeCmds(A);
-A.keys = new Keys(A.cmds, { run: (id) => A.run(id), busy: () => root.hidden || !!document.querySelector('dialog[open]') });
+A.keys = new Keys(A.cmds, { run: (id) => A.run(id), busy: (e) => root.hidden || !!document.querySelector('dialog[open]') || A.bin.owns(e) });
 wire(A);
 
 // 広い画面ではPC用、せまい画面ではスマホ用の並べ方にする。作品もできることも同じ

@@ -11,6 +11,8 @@ import { iconBtn, toast } from './ui.js';
 
 export class Source extends Monitor {
   media = null; ref = null;
+  /** 開いている素材の、一覧での1件（一部を登録したものなら、その1件） */
+  get asset() { const { A, media, ref } = this; return media && (A.p.assets.find((a) => a.id === ref?.asset) || A.store.assetOf(media.id)); }
   constructor(A) {
     const src = { p: null, s: null, media: A.store.medias.get.bind(A.store.medias) };
     super(A, 'source', new Player(h('canvas', null), src));
@@ -38,7 +40,7 @@ export class Source extends Monitor {
   }
   show() { this.fit(); this.sync(); }
 
-  /** ref … { media } か { seq }。at はその素材の中での時刻（秒） */
+  /** ref … { media, asset } か { seq }。at はその素材の中での時刻（秒） */
   open(ref, { at = null, from = null, to = null } = {}) {
     const { A, src, player } = this;
     player.pause();
@@ -48,7 +50,7 @@ export class Source extends Monitor {
     if (ref?.seq) { src.p = A.p; src.s = seqOf(A.p, ref.seq); } else if (this.media) {
       const m = this.media, fps = m.kind === 'video' ? nearestFps(m.fps) || 30 : 30, s = createSeq({ name: m.name, w: Math.max(2, m.w || 1280), h: Math.max(2, m.h || 720), fps, v: 1, a: 1 }), l = clipsFrom(m, fps);
       for (const c of l) { if (m.kind === 'image') c.n = Math.round(exact(fps) * prefs.still); s.tracks.find((t) => t.type === (c.kind === 'audio' ? 'a' : 'v')).clips.push(c); }
-      const a = A.store.assetOf(m.id); s.in = a?.in ?? null; s.out = a?.out ?? null;
+      const a = this.asset; s.in = a?.in ?? null; s.out = a?.out ?? null; if (a?.sub) { s.name = a.name; if (at === null && from === null && s.in !== null) at = s.in / exact(fps); }
       if (from !== null) { s.in = Math.round(from * exact(fps)); s.out = Math.round(to * exact(fps)); }
       src.p = { v: 2, assets: [], bins: [], luts: [], fonts: [], seqs: [s], cur: s.id }; src.s = s;
     } else src.p = src.s = null;
@@ -65,7 +67,7 @@ export class Source extends Monitor {
     A.emit('sourced', ref);
   }
   /** 元に戻す・やり直しで変わった範囲を映す */
-  #marks() { const a = this.media && this.A.store.assetOf(this.media.id), { s } = this.src; if (!a || !s) return; if (s.in !== (a.in ?? null) || s.out !== (a.out ?? null)) { s.in = a.in ?? null; s.out = a.out ?? null; this.sync(); } }
+  #marks() { const a = this.asset, { s } = this.src; if (!a || !s) return; if (s.in !== (a.in ?? null) || s.out !== (a.out ?? null)) { s.in = a.in ?? null; s.out = a.out ?? null; this.sync(); } }
 
   mark(side, f = side === 'out' ? this.f + 1 : this.f) {
     const { s } = this.src;
@@ -80,7 +82,8 @@ export class Source extends Monitor {
     const { s } = this.src;
     if (this.ref.seq) { this.A.edit('イン・アウト', (q, p) => { const x = seqOf(p, this.ref.seq); x.in = a; x.out = b; }, { tag: 'srcm' }); return; }
     s.in = a; s.out = b;
-    this.A.edit('素材のイン・アウト', (q, p) => { const x = p.assets.find((y) => y.media === this.media.id); if (x) { x.in = a; x.out = b; } }, { tag: 'srcm' });
+    const id = this.asset?.id;
+    this.A.edit('素材のイン・アウト', (q, p) => { const x = p.assets.find((y) => y.id === id); if (x) { x.in = a; x.out = b; } }, { tag: 'srcm' });
     this.sync();
   }
   /** いまの範囲を、タイムラインに置ける形にする */
@@ -90,7 +93,7 @@ export class Source extends Monitor {
     const fps = exact(s.fps), a = s.in ?? 0, b = Math.min(s.out ?? this.len, this.len);
     if (this.ref.seq) return { seq: this.ref.seq, from: a / fps, to: b / fps, part };
     const still = this.media.kind === 'image';
-    return { media: this.media.id, part, ...(still ? {} : { from: a / fps, to: b >= this.len ? this.media.duration : b / fps }) };
+    return { media: this.media.id, asset: this.asset?.id, part, ...(still ? {} : { from: a / fps, to: b >= this.len ? this.media.duration : b / fps }) };
   }
   place(mode, part = null) { const x = this.item(part); if (!x) { toast('先に、素材の一覧から素材を開いてください。'); return; } const { A } = this, r = A.range(); A.put([x], { f: A.s.in !== null ? r.from : null, mode }); A.setFocus('timeline'); }
   #carry(e, part) { const x = this.item(part); if (x) this.A.carry(e, { kind: this.ref.seq ? 'seq' : 'media', items: [x], name: this.src.s.name }, { img: this.media?.thumbAt(this.f / exact(this.src.s.fps))?.toDataURL?.('image/jpeg', 0.6) }); }

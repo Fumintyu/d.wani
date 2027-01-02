@@ -94,6 +94,50 @@ export function razor(s, ids, at) {
   return made.map((r) => r.id);
 }
 
+// ---- つなぎ直す ------------------------------------------------------------
+
+/** 前後で変わっていて当たり前のもの（場所・長さ・端の効果）を除いた、設定の中身 */
+const settings = ({ id, f, n, z, in: a, name, label, link, grp, ti, to, ai, ao, fi, fo, ...rest }) => rest;
+const flat = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, y]) => y !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))) : v));
+/** 素材の中身が途切れずに続いている切れ目か（切っただけの所か）。描くたびに調べるので、設定までは比べない */
+export function runsOn(s, a, b) {
+  if (!a || !b || endOf(a) !== b.f || a.kind !== b.kind || !(a.media || a.seq) || a.media !== b.media || a.seq !== b.seq || (a.cam || '') !== (b.cam || '')) return false;
+  if (!('speed' in a) || !a.speed) return !b.speed && (a.kind === 'image' || a.in === b.in);
+  const fps = exact(s.fps), slack = (0.5 / fps) * Math.max(1, a.speed);
+  if (!a.ramp?.length !== !b.ramp?.length || !!a.rev !== !!b.rev || (!a.ramp?.length && a.speed !== b.speed)) return false;
+  return [0, 0.5, 1].every((i) => Math.abs(srcAt(a, (a.n + b.n * i) / fps) - srcAt(b, (b.n * i) / fps)) <= slack);
+}
+/** 切れ目をつなぎ直せるか。0 … つながらない / 1 … つながるが、前後で設定がちがう / 2 … 切っただけ */
+export function seam(s, a, b) {
+  if (!a || !b || endOf(a) !== b.f || a.kind !== b.kind) return 0;
+  const own = a.media || a.seq, on = own ? runsOn(s, a, b) : true;
+  if (!on) return 0;
+  const keyed = Object.values(a.k || {}).some((l) => l?.length), same = flat(settings(a)) === flat(settings(b)) && (!keyed || b.z === a.z + a.n);
+  // 文字や図形は、中身が同じときだけつながる
+  return same ? (a.to || b.ti || a.ao || b.ai || a.fo || b.fi ? 1 : 2) : own ? 1 : 0;
+}
+/** pairs … [前, 後ろ] の id。前のクリップの設定のまま、1つにまとめる。まとめた数を返す */
+export function heal(s, pairs) {
+  let n = 0;
+  const into = new Map(), now = (id) => { while (into.has(id)) id = into.get(id); return id; };
+  for (const [p, q] of pairs) {
+    const x = find(s, now(p)), y = find(s, now(q));
+    if (!x || !y || x.t !== y.t || x.t.lock || !seam(s, x.c, y.c)) continue;
+    const a = x.c, b = y.c;
+    a.n += b.n;
+    for (const k of ['to', 'ao', 'fo']) if (k in a) a[k] = b[k];
+    x.t.clips.splice(x.t.clips.indexOf(b), 1);
+    into.set(b.id, a.id); n++;
+    // 後ろ側だけ組が別だったら、残った相手を前の組に入れる
+    if (b.link && b.link !== a.link) { const mates = allClips(s).filter((c) => c.link === b.link); if (a.link) for (const c of mates) c.link = a.link; else if (mates.length) a.link = b.link; }
+  }
+  // つないで相手がいなくなった組をほどく
+  if (n) { const k = new Map(); for (const c of allClips(s)) if (c.link) k.set(c.link, (k.get(c.link) || 0) + 1); for (const c of allClips(s)) if (c.link && k.get(c.link) < 2) c.link = null; }
+  return n;
+}
+/** 切れ目の一覧。on(前, 後ろ) が真のものだけ */
+export const cutsIn = (s, on = () => true) => s.tracks.filter((t) => !t.lock).flatMap((t) => t.clips.slice(1).map((b, i) => [t.clips[i], b]).filter(([a, b]) => endOf(a) === b.f && on(a, b)));
+
 /** トラックの f0〜f1 を空ける。またがっているものは切り詰める。keep に入れた id には触らない */
 export function clear(s, t, f0, f1, keep = new Set()) {
   if (f1 <= f0) return;

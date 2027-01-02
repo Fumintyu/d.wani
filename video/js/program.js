@@ -1,6 +1,7 @@
 // できあがりを見る窓。クリップをつかんで動かす・拡大する・回す・切り抜く・マスクを描く・文字を打つ、を画面の上で直接行う。
 
 import { isAnimated, setKey, setValue, valueAt } from './anim.js';
+import { CutView } from './cutview.js';
 import { fontCss, loadFont } from './fonts.js';
 import { fxOf } from './fx.js';
 import { showKey } from './keys.js';
@@ -28,6 +29,7 @@ export class Program extends Monitor {
     this.svg.setAttribute('class', 'ov');
     this.pen = h('textarea', { class: 'ov-text', hidden: true, spellcheck: false, 'aria-label': '文字を入力', autocapitalize: 'off' });
     this.stage.append(this.svg, this.pen);
+    this.cutView = new CutView(A, this.view);
     this.paint = rafOnce(() => this.#paint());
     this.onfit = () => { this.paint(); this.#placePen(); };
     const c = (id, ic, label, cls = '') => iconBtn(ic, label, () => A.run(id), { class: cls, 'data-cmd': id, 'data-hint': id, 'data-key': showKey(A.keys?.keysOf(id)[0]) });

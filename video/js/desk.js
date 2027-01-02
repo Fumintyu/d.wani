@@ -100,7 +100,7 @@ export class Desk {
     const sync = rafOnce(() => this.sync());
     for (const e of ['change', 'saved', 'load']) A.store.on(e, sync);
     A.on('open', (id) => A.docks.open(id));
-    A.on('source', (o) => { A.docks.open('source', { quiet: true }); A.sm.open(o.media ? { media: o.media } : { seq: o.seq }, o); A.setFocus('source'); });
+    A.on('source', (o) => { A.docks.open('source', { quiet: true }); A.sm.open(o.media ? { media: o.media, asset: o.asset } : { seq: o.seq }, o); A.setFocus('source'); });
     A.on('insert', (mode) => { if (A.sm.seq && (A.focus === 'source' || A.docks.shown('source') || !A.bin.picked.length)) A.sm.place(mode); else if (A.bin.picked.length) A.put(A.bin.carryItem().items, { mode }); });
     A.on('resetws', () => ask({ title: '画面の並びを元に戻しますか？', text: 'いまの並び（パネルの場所と大きさ）が、はじめの状態に戻ります。', ok: '戻す' }).then((y) => y && A.docks.reset()));
     this.map = map;

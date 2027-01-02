@@ -339,7 +339,7 @@ export class TouchTimeline extends Timeline {
       this._tick();
       // 本編の頭を削るときは、後ろが左へ詰まる。つまみが指についてくるよう、画面のほうをずらす
       this.x = g.x0 + g.pan - (ripple && side === 'in' ? r * this.z : 0);
-      player.peek(side === 'in' ? k.f : O.endOf(k) - 1);
+      A.peekCut(ids, side);
       this._say(`長さ ${A.tc(k.n)}（${this._delta(side === 'in' ? -r : r)}）`, e);
       this._edge(g);
       this.draw(); this.over();

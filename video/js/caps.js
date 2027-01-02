@@ -1,7 +1,9 @@
 // 字幕のパネル。文章のように上から順に打ちこめて、時間と見た目もここで決める。
+// 「文章で切る」では、いらない文を押して選ぶと、その部分を映像ごと切って詰められる。
 
+import { speechTracks } from './auto.js';
 import { pickFiles, safeName, saveFile } from './files.js';
-import { CAP_STYLE, newClip } from './model.js';
+import { CAP_STYLE, lengthOf, newClip } from './model.js';
 import { timeField } from './monitor.js';
 import * as O from './ops.js';
 import { HolderRows, styleStrip, textLook } from './props.js';
@@ -13,6 +15,9 @@ import { exact, nearFrame } from './time.js';
 import { ask, askText, btn, iconBtn, openDialog, openMenu, segment, toast } from './ui.js';
 import { clamp, h, rafOnce, uid } from './util.js';
 
+/** これだけの字幕なら、消しても話が通じる言葉 */
+const FILLER = /^(え+[ーっ〜～]*と?|えっ?と[ーぉ〜～]*|あ[ーっ〜～]+|あの[ーぉう〜～]*|う+[ー〜～]+ん?と?|ん[ーん〜～]+|まあ?[ーぁ〜～]*|その[ーぉ〜～]+|なんか|uh+|um+|er+m*|well|you know)$/i;
+export const isFiller = (s) => { const l = s.split(/[\s、。，．,.!?！？…・]+/).filter(Boolean); return l.length > 0 && l.every((x) => FILLER.test(x)); };
 const count = (s) => [...s.replace(/\s/g, '')].length;
 
 export class CaptionPanel {
@@ -23,10 +28,13 @@ export class CaptionPanel {
     this.list = h('div', { class: 'cap-list', role: 'list' });
     this.body = h('div', { class: 'scroll' }, this.list);
     this.look = h('div', { class: 'scroll props cap-look', hidden: true });
+    this.cuts = h('div', { class: 'scroll cut-list', role: 'listbox', 'aria-label': '切りたい文を選ぶ', 'aria-multiselectable': 'true' });
+    this.cutFoot = h('div', { class: 'cut-f' });
+    this.trimmer = h('div', { class: 'cut-w', hidden: true }, h('p', { class: 'note' }, 'いらない文を押して選ぶと、その部分を映像と音ごと切って詰めます。'), this.cuts, this.cutFoot);
     this.lookB = btn('style', '見た目', () => this.#look(), { class: 'tiny', 'aria-pressed': 'false' });
     this.el = h('div', { class: 'pane caps' },
-      h('div', { class: 'pane-h' }, btn('plus', '追加', () => this.add(), { class: 'tiny go' }), this.lookB, h('span', { style: { flex: '1' } }), iconBtn('sparkle', '話している所に枠を作る', () => A.emit('auto', 'caps'), { class: 'mini' }), iconBtn('menu', '字幕のメニュー', (e) => openMenu(this.#menu(), e.currentTarget), { class: 'mini' })),
-      this.tabs, this.body, this.look);
+      h('div', { class: 'pane-h' }, btn('plus', '追加', () => this.add(), { class: 'tiny go' }), this.lookB, h('span', { style: { flex: '1' } }), this.cutB = iconBtn('scissors', '文章で切る（いらない文を選んで、映像ごと切る）', () => this.cutting(), { class: 'mini' }), iconBtn('sparkle', '話している所に枠を作る', () => A.emit('auto', 'caps'), { class: 'mini' }), iconBtn('menu', '字幕のメニュー', (e) => openMenu(this.#menu(), e.currentTarget), { class: 'mini' })),
+      this.tabs, this.body, this.look, this.trimmer);
     const go = rafOnce(() => this.update());
     for (const e of ['change', 'select', 'prefs', 'load']) A.store.on(e, go);
     A.player.on('time', () => this.#mark());
@@ -59,6 +67,7 @@ export class CaptionPanel {
     for (const r of this.#rows.values()) r.sync();
     this.#mark();
     this.#lookSync();
+    this.#cutSync();
   }
   #clip(id) { const hit = O.find(this.A.s, id); return hit?.t.type === 'c' ? hit.c : null; }
 
@@ -91,6 +100,7 @@ export class CaptionPanel {
   #mark() {
     if (!this.shown || !this.A.s) return;
     const t = this.track, c = t && O.clipAt(t, this.A.player.shown), id = c?.id || null;
+    if (this.#cut) this.#cutMark();
     if (id === this.#now) return;
     this.#rows.get(this.#now)?.el.classList.remove('now');
     this.#now = id;
@@ -103,6 +113,71 @@ export class CaptionPanel {
   #step(id, d, make = false) {
     const l = this.track.clips, i = l.findIndex((c) => c.id === id), to = l[i + d];
     if (to) this.focus(to.id); else if (make) this.add(O.endOf(l[i]));
+  }
+
+  // ---- 文章で切る ----
+
+  #cut = null; #cutSig = '';
+  get cutOn() { return !!this.#cut; }
+  cutting(on = !this.#cut) {
+    if (on && !this.track?.clips.some((c) => c.s.trim())) { toast('先に、話した言葉を字幕にしてください。'); return; }
+    this.#cut = on ? { on: new Set(), last: null } : null;
+    this.#cutSig = '';
+    if (on && !this.look.hidden) this.#look();
+    this.trimmer.hidden = !on; this.body.hidden = on; this.cutB.setAttribute('aria-pressed', String(on));
+    this.#cutSync();
+  }
+  /** 上から順に、字幕と、字幕と字幕の間（0.4秒以上あいている所）。s が null なら間 */
+  #parts() {
+    const out = [], min = nearFrame(0.4, this.A.s.fps);
+    for (const c of this.track?.clips || []) { const p = out.at(-1); if (p && c.f - p.e >= min) out.push({ key: 'g' + p.key, f: p.e, e: c.f, s: null }); out.push({ key: c.id, f: c.f, e: O.endOf(c), s: c.s.replace(/\s*\n\s*/g, ' ').trim() }); }
+    return out;
+  }
+  /** 切る部分。両どなりの文を切るなら、間も一緒に切る */
+  #struck(l = this.#parts()) { const { on } = this.#cut; return l.map((x, i) => on.has(x.key) || (x.s === null && on.has(l[i - 1]?.key) && on.has(l[i + 1]?.key))); }
+  #spans() { const l = this.#parts(), hit = this.#struck(l), out = []; l.forEach((x, i) => { if (!hit[i]) return; if (i && hit[i - 1]) out.at(-1).b = x.e; else out.push({ a: x.f, b: x.e }); }); return out; }
+  #cutSync() {
+    if (!this.#cut || this.trimmer.hidden) return;
+    const { A } = this, l = this.#parts(), sig = l.map((x) => x.key + x.f + '-' + x.e + x.s).join('|');
+    if (!l.length) { this.cutting(false); return; }
+    for (const k of [...this.#cut.on]) if (!l.some((x) => x.key === k)) this.#cut.on.delete(k);
+    if (sig !== this.#cutSig) {
+      this.#cutSig = sig;
+      const y = this.cuts.scrollTop, fps = exact(A.s.fps);
+      this.cuts.replaceChildren(...l.map((x, i) => h('button', { type: 'button', class: 'cut-r' + (x.s === null ? ' gap' : ''), role: 'option', onclick: (e) => this.#pickCut(i, e.shiftKey) }, h('small', null, A.tc(x.f)), h('span', null, x.s === null ? `${((x.e - x.f) / fps).toFixed(1)}秒の間` : x.s || '（文字なし）'))));
+      this.cuts.scrollTop = y;
+    }
+    const hit = this.#struck(l), some = (f) => l.filter(f).map((x) => x.key), gaps = some((x) => x.s === null), fill = some((x) => x.s && isFiller(x.s)), sp = this.#spans(), sum = sp.reduce((a, q) => a + q.b - q.a, 0) / exact(A.s.fps), all = (ks) => ks.every((k) => this.#cut.on.has(k)), flip = (ks) => { const on = !all(ks); for (const k of ks) if (on) this.#cut.on.add(k); else this.#cut.on.delete(k); this.#cutSync(); };
+    [...this.cuts.children].forEach((el, i) => el.setAttribute('aria-selected', String(hit[i])));
+    this.cutFoot.replaceChildren(...[
+      gaps.length > 0 && btn(all(gaps) ? 'check' : null, `間を全部（${gaps.length}）`, () => flip(gaps), { class: 'tiny', 'aria-pressed': String(all(gaps)) }),
+      fill.length > 0 && btn(all(fill) ? 'check' : null, `えー・あのー（${fill.length}）`, () => flip(fill), { class: 'tiny', 'aria-pressed': String(all(fill)) }),
+      h('p', null, sp.length ? `${sp.length}か所・${sum.toFixed(1)}秒` : '切る文を押して選びます'),
+      h('div', { class: 'cut-go' }, btn(null, 'やめる', () => this.cutting(false), { class: 'tiny' }), btn('scissors', '切って詰める', () => this.#cutNow(), { class: 'tiny go', disabled: !sp.length })),
+    ].filter(Boolean));
+    this.#cutMark();
+  }
+  #cutMark() { const f = this.A.player.shown, l = this.#parts(); [...this.cuts.children].forEach((el, i) => el.classList.toggle('now', !!l[i] && f >= l[i].f && f < l[i].e)); }
+  #pickCut(i, range) {
+    const l = this.#parts(), { on, last } = this.#cut, x = l[i], was = this.#struck(l)[i];
+    if (range && last !== null) { const [a, b] = [last, i].sort((p, q) => p - q); for (const y of l.slice(a, b + 1)) on.add(y.key); } else if (!was) on.add(x.key); else {
+      on.delete(x.key);
+      // 両どなりを切るので一緒に切れる「間」は、外すと両どなりも外れる
+      if (this.#struck(l)[i]) { on.delete(l[i - 1].key); on.delete(l[i + 1].key); }
+    }
+    this.#cut.last = i;
+    if (!this.A.player.playing) this.A.player.seek(x.f);
+    this.#cutSync();
+  }
+  #cutNow() {
+    const { A } = this, sp = this.#spans(), fps = exact(A.s.fps), was = lengthOf(A.s), tracks = speechTracks(A);
+    if (!sp.length) return;
+    A.edit('文章で切る', (q) => { for (const x of [...sp].reverse()) O.cutOut(q, x.a, x.b, { ripple: true, tracks }); });
+    this.#cut.on.clear(); this.#cut.last = null;
+    A.store.select([]);
+    A.player.seek(Math.min(sp[0].a, lengthOf(A.s)));
+    this.update();
+    toast(`${sp.length}か所を切りました（${((was - lengthOf(A.s)) / fps).toFixed(1)}秒短くなりました）。`, { action: { text: '元に戻す', run: () => A.store.undo() } });
   }
 
   // ---- 変える ----
@@ -160,6 +235,7 @@ export class CaptionPanel {
   #menu() {
     const { A } = this, t = this.track, any = !!t?.clips.length;
     return [
+      { text: '文章で切る（いらない文を選んで、映像ごと切る）', icon: 'scissors', on: any, check: this.cutOn, run: () => this.cutting() }, null,
       { text: '文章をまとめて入れる…', icon: 'text', run: () => this.paste() }, { text: '言葉をまとめて置きかえる…', icon: 'search', on: any, run: () => this.replace() }, null,
       { text: '字幕ファイルを読み込む（SRT・VTT など）…', icon: 'folder', run: () => this.load() },
       { text: '字幕ファイルに書き出す', icon: 'share', on: any, sub: [['srt', 'SRT（YouTube など）'], ['vtt', 'WebVTT'], ['txt', '文章だけ（TXT）']].map(([k, n]) => ({ text: n, run: () => this.save(k) })) }, null,

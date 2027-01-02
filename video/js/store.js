@@ -116,11 +116,12 @@ export class Store extends Emitter {
       } catch (e) { if (!(e instanceof MediaError)) console.error(e); bad.push({ name, text: e instanceof MediaError ? e.message : 'ファイルを読み込めませんでした。' }); }
     }
     onprogress?.(list.length, list.length, '');
-    if (ok.length && !quiet) this.edit('素材の読み込み', (s, p) => { for (const m of ok) p.assets.push({ id: uid(), media: m.id, name: m.name, bin, label: '', note: '', at: Date.now() }); });
+    if (ok.length && !quiet) this.edit('素材の読み込み', (s, p) => { for (const m of ok) p.assets.push({ id: uid(), media: m.id, name: m.name, file: m.name, bin, label: '', note: '', at: Date.now() }); });
     this.emit('media', null);
     return { ok, bad };
   }
-  assetOf(mediaId) { return this.p.assets.find((a) => a.media === mediaId); }
+  /** 素材のもとの1件（一部を登録したものより、全体のほうを先に） */
+  assetOf(mediaId) { const l = this.p.assets; return l.find((a) => a.media === mediaId && !a.sub) || l.find((a) => a.media === mediaId); }
 
   async addLut(file) {
     const q = parseCube(await file.text());

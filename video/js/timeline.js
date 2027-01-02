@@ -241,6 +241,8 @@ export class Timeline {
       if (r.y + r.h < this.y || r.y > this.y + H) continue;
       for (const k of r.t.clips) if (k.f < f1 + 2 / this.z && O.endOf(k) > f0) this._clip(c, r, k, W);
       for (const k of r.t.clips) for (const side of ['ti', 'to']) { const q = k[side] && O.transSpan(r.t, k, side); if (q && q.f0 < f1 && q.f1 > f0) this._trans(c, r, k, side, q, pick); }
+      // 切っただけで、中身が続いている切れ目の印（Ctrl+J でつなぎ直せる）
+      if (!this.slim && r.h >= 28) for (let i = 1; i < r.t.clips.length; i++) { const a = r.t.clips[i - 1], b = r.t.clips[i]; if (b.f < f0 || b.f > f1 || a.to || b.ti || Math.min(a.n, b.n) * this.z < 14 || !O.runsOn(s, a, b)) continue; const x = this.X(b.f), y = r.y + r.h - 9; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 1; for (const d of [-1, 1]) { c.beginPath(); c.moveTo(x + d * 1.5, y); c.lineTo(x + d * 7, y - 4); c.lineTo(x + d * 7, y + 4); c.closePath(); c.fill(); c.stroke(); } }
       if (pick?.kind === 'gap' && pick.t === r.t.id) { c.fillStyle = 'rgba(255,217,74,.16)'; c.strokeStyle = EYE; c.lineWidth = 1; const x = this.X(pick.f), w = (pick.e - pick.f) * this.z; c.fillRect(x, r.y + 1, w, r.h - 3); c.strokeRect(x + 0.5, r.y + 1.5, w - 1, r.h - 4); }
       if (pick?.kind === 'edge') for (const id of O.sameEdge(s, pick.id, pick.side, prefs.linked)) { const k = r.t.clips.find((q) => q.id === id); if (k) this._bracket(c, r, pick.side === 'in' ? k.f : O.endOf(k), pick.side, pick.mode); }
       if (r.t.lock) { c.save(); c.beginPath(); c.rect(0, r.y, W, r.h - 1); c.clip(); c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 2; c.beginPath(); for (let x = -((this.x % 12) + 12); x < W + r.h; x += 12) { c.moveTo(x, r.y); c.lineTo(x - r.h, r.y + r.h); } c.stroke(); c.restore(); }
@@ -693,7 +695,7 @@ export class Timeline {
         const how = d.how || (d.mods.ctrl ? (d.mods.shift ? 'roll' : 'ripple') : 'trim'), raw = Math.round(at(e) - f0), dd = raw + this._snap([edge + raw], list);
         const r = g.apply((z) => (how === 'rate' ? O.stretch(z, [q.c.id, ...ids.filter((x) => x !== q.c.id)], side, dd) : O.trim(z, store.env, ids, side, dd, how))), c = O.find(this.s, q.c.id).c;
         if (r !== dd) this.snapAt = null;
-        player.peek(how === 'ripple' && side === 'in' ? c.f : side === 'in' ? c.f : O.endOf(c) - 1);
+        A.peekCut(ids, side);
         g.label = name[how] || '長さを調整';
         return `${name[how] ? name[how] + ' ' : ''}${this._delta(r || 0)}　${dur(c)}${how === 'rate' ? `　${Math.round((c.speed || 1) * 100)}%` : ''}`;
       });
@@ -702,7 +704,7 @@ export class Timeline {
     }
     if (d.mode === 'slip' || d.mode === 'slide') {
       const ids = [...A.sel], g = (d.g = store.begin(d.mode === 'slip' ? '中身をずらす' : 'スライド')), list = this._snaps(new Set(ids));
-      live((e) => { const raw = Math.round(at(e) - f0), r = g.apply((z) => (d.mode === 'slip' ? O.slip(z, store.env, ids, -raw) : O.slide(z, store.env, ids, raw + this._snap([q.c.f + raw, O.endOf(q.c) + raw], list)))), c = O.find(this.s, q.c.id).c; player.peek(raw > 0 && d.mode === 'slip' ? O.endOf(c) - 1 : c.f); return `${d.mode === 'slip' ? 'スリップ' : 'スライド'} ${this._delta(r)}`; });
+      live((e) => { const raw = Math.round(at(e) - f0), r = g.apply((z) => (d.mode === 'slip' ? O.slip(z, store.env, ids, -raw) : O.slide(z, store.env, ids, raw + this._snap([q.c.f + raw, O.endOf(q.c) + raw], list)))), c = O.find(this.s, q.c.id).c; this._slipView(d.mode, q.t.id, c); return `${d.mode === 'slip' ? 'スリップ' : 'スライド'} ${this._delta(r)}`; });
       d.end = () => { g.commit(); player.peek(null); };
       return;
     }
@@ -748,6 +750,13 @@ export class Timeline {
       });
       d.end = () => { const p = store.pick; g.commit(); store.pick = p; };
     }
+  }
+
+  /** 中身をずらしている間は、クリップの始まりと終わり。スライドの間は、前のクリップの終わりと次のクリップの始まり */
+  _slipView(mode, track, c) {
+    const { player } = this.A, t = this.s.tracks.find((x) => x.id === track), a = c.f, b = O.endOf(c);
+    if (t.type !== 'v') { player.peek(a); return; }
+    if (mode === 'slip') player.peek(a, b - 1, ['始まり', '終わり']); else if (t.clips.some((x) => O.endOf(x) === a) && t.clips.some((x) => x.f === b)) player.peek(a - 1, b, ['前の終わり', '次の始まり']); else player.peek(a);
   }
 
   _up(e) {

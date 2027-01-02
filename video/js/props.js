@@ -11,6 +11,7 @@ import { Lane } from './lane.js';
 import { camOf, isVisual, lengthOf, seqOf, SHAPE, SIZES, srcAt, TWEENS } from './model.js';
 import { ENTER, LOOPS } from './motion.js';
 import { soundItems } from './cams.js';
+import { TRIMS } from './cutview.js';
 import { camsOf, setSound, soundNow } from './multi.js';
 import * as O from './ops.js';
 import { CAP_STYLES, LABELS, TEXT_STYLES } from './presets.js';
@@ -476,7 +477,7 @@ export class Inspector {
     if (pick?.kind === 'trans') { this.#trans(pick); return; }
     if (pick?.kind === 'mark') { this.#mark(pick); return; }
     if (pick?.kind === 'gap') { body.append(h('div', { class: 'who' }, h('b', null, 'すき間'), h('span', null, A.tc(pick.e - pick.f))), h('div', { class: 'btns' }, btn('ripple', 'すき間を詰める', () => A.closeGap(), { class: 'go' }))); return; }
-    if (pick?.kind === 'edge') { const c = O.find(s, pick.id)?.c; if (c) { const modes = [['trim', 'この端だけ'], ['ripple', '後ろも一緒に'], ['roll', '切れ目ごと']]; body.append(...[h('div', { class: 'who' }, h('b', null, pick.side === 'in' ? 'クリップの頭' : 'クリップの終わり'), h('span', null, c.name)), !A.phone && h('p', { class: 'note' }, 'Ctrl＋左右の矢印で1コマずつ、Shift も押すと5コマずつ動きます。'), segment({ label: '動かし方', items: modes.map(([v, n]) => [v, n]), get: () => pick.mode, set: (v) => { store.choose({ ...pick, mode: v }); this.#sig = ''; } }), h('div', { class: 'btns' }, [-5, -1, 1, 5].map((d) => btn(null, d > 0 ? `+${d}` : String(d), () => A.trimBy(d), { class: 'tiny' }))), h('div', { class: 'btns' }, btn('trans', 'ここにトランジション', () => A.addTrans(), { class: 'tiny' }))].filter(Boolean)); } return; }
+    if (pick?.kind === 'edge') { const c = O.find(s, pick.id)?.c; if (c) { body.append(...[h('div', { class: 'who' }, h('b', null, pick.side === 'in' ? 'クリップの頭' : 'クリップの終わり'), h('span', null, c.name)), !A.phone && h('p', { class: 'note' }, 'Ctrl＋左右の矢印で1コマずつ、Shift も押すと5コマずつ動きます。'), segment({ label: '動かし方', items: TRIMS, get: () => pick.mode, set: (v) => { store.choose({ ...pick, mode: v }); this.#sig = ''; } }), h('div', { class: 'btns' }, [-5, -1, 1, 5].map((d) => btn(null, d > 0 ? `+${d}` : String(d), () => A.trimBy(d), { class: 'tiny' }))), h('div', { class: 'btns' }, btn('split', '2画面で見ながら直す', () => A.trimMode(), { class: 'tiny' }), A.seams.length > 0 && btn('join', 'つなぎ直す', () => A.join(), { class: 'tiny', 'data-tip': '切っただけの所を、1つのクリップに戻します' }), btn('trans', 'ここにトランジション', () => A.addTrans(), { class: 'tiny' }))].filter(Boolean)); } return; }
     const list = store.clips;
     if (!list.length || only?.includes('seq')) { add(null, 'seq'); if (!only) body.append(h('p', { class: 'note dim' }, 'クリップを選ぶと、ここに位置・大きさ・エフェクトなどの設定が出ます。')); return; }
     const v = list.find((c) => isVisual(c)), a = list.find((c) => c.kind === 'audio'), cap = !v && !a && list.find((c) => c.kind === 'cap'), m = v || a || cap;
