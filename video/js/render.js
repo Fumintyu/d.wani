@@ -127,7 +127,7 @@ export class Renderer {
     if (e.c) return this.#clip(x, s, e.c, f, acc, path, 1);
     if ((a && a.kind === 'adjust') || (b && b.kind === 'adjust')) { if (a) acc = this.#clip(x, s, a, f, acc, path, 1 - e.k); if (b) acc = this.#clip(x, s, b, f, acc, path, e.k); return acc; }
     const one = (c) => (c ? this.#clip(x, s, c, f, g.clear(g.target(W, H)), path, 1, true) : null), ta = one(a), tb = one(b), d = g.target(W, H);
-    applyTrans(g, e.x.type, e.x.p, ta, tb, e.k, (Math.min(W, H) / 1080), d);
+    applyTrans(g, e.x.type, e.x.p, ta, tb, e.k, Math.min(W, H) / 1080, d, { high: x.high, lite: this.lite && !x.high });
     g.draw('copy', COPY, { tex: d }, acc, { blend: 'over' });
     g.free(ta, tb, d);
     return acc;

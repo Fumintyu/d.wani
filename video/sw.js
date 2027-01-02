@@ -4,7 +4,7 @@
 const CACHE = 'wanicut-2';
 const CORE = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'vendor/mediabunny.min.mjs',
-  ...['actions', 'analyze', 'anim', 'app', 'audio', 'auto', 'auto-pic', 'bake', 'bin', 'cams', 'caps', 'chapters', 'cmds', 'color', 'cutview', 'desk', 'dialogs', 'dock', 'dsp',
+  ...['actions', 'adopt', 'analyze', 'anim', 'app', 'audio', 'auto', 'auto-pic', 'bake', 'bin', 'cams', 'caps', 'chapters', 'cmds', 'color', 'cutview', 'desk', 'dialogs', 'dock', 'dsp',
     'export-job', 'export-ui', 'exporter', 'files', 'flow', 'fonts', 'fx', 'gif', 'gpu', 'grade', 'home', 'icons', 'job', 'keys', 'lane', 'legacy', 'library', 'lists',
     'main', 'match', 'media', 'meters', 'mixer', 'mobile', 'model', 'monitor', 'motion', 'multi', 'ops', 'pack', 'player', 'presets', 'probe', 'program',
     'props', 'proxy', 'queue', 'quick', 'rec', 'remix', 'render', 'ride', 'samples', 'scene', 'scopes', 'shape', 'song', 'source', 'speech', 'stab', 'storage', 'store', 'subs',

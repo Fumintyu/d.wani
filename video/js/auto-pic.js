@@ -4,7 +4,7 @@ import { chase, cutsOf, Differ, gray, Interest, Motion, smooth, thin, Tracker, w
 import { evaluate } from './anim.js';
 import { fxDefaults } from './fx.js';
 import { Job, knob, line, looks } from './job.js';
-import { createSeq, isVisual, newClip, srcAt, TEXT } from './model.js';
+import { isVisual, newClip, srcAt, TEXT } from './model.js';
 import * as O from './ops.js';
 import { apply, fitted, matrixOf, stateAt } from './scene.js';
 import { packPath, stabAt, stabPoint } from './stab.js';
@@ -228,10 +228,7 @@ export async function reframe(A) {
   const job = new Job(A, 'たて動画・正方形に作りかえる'), sizeOf = (c) => (c.seq ? A.p.seqs.find((q) => q.id === c.seq) : store.medias.get(c.media));
   const go = async () => {
     save(A, 'reframe', o);
-    const [, name, w, h2] = SHAPES.find((x) => x[0] === o.to), { id: _i, name: _n, ...rest } = structuredClone(s), q = { ...createSeq(), ...rest, id: uid(), name: `${s.name}（${name.replace(/（.*/, '')}）`, w, h: h2, fixed: true }, jobs = [];
-    // クリップどうしの組などの印は、写した先で新しくする
-    const fresh = new Map(), re = (k) => (k ? fresh.get(k) || fresh.set(k, uid()).get(k) : k);
-    for (const t of q.tracks) { const id = uid(); if (q.tv === t.id) q.tv = id; if (q.ta === t.id) q.ta = id; t.id = id; for (const c of t.clips) { c.id = uid(); c.link = re(c.link); c.grp = re(c.grp); } }
+    const [, name, w, h2] = SHAPES.find((x) => x[0] === o.to), q = O.copySeq(s, { name: `${s.name}（${name.replace(/（.*/, '')}）`, w, h: h2, fixed: true }).seq, jobs = [];
     for (const t of q.tracks) for (const c of t.clips) {
       if (!['video', 'image', 'seq'].includes(c.kind)) continue;
       const size = sizeOf(c), st = evaluate(c, c.z + (c.n >> 1));

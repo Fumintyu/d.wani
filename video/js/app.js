@@ -7,7 +7,7 @@ import { afxDefaults, afxOf, AFX_PRESETS } from './dsp.js';
 import { renderStill } from './exporter.js';
 import { fxDefaults, fxOf } from './fx.js';
 import { gradeDefaults, lookOf } from './grade.js';
-import { camOf, clipsFrom, createSeq, isVisual, lengthOf, newClip, seqOf, settingsFrom, srcAt, TEXT, typeOf } from './model.js';
+import { camOf, clipsFrom, createSeq, freshName, isVisual, lengthOf, newClip, seqOf, settingsFrom, srcAt, TEXT, typeOf } from './model.js';
 import { camAt, camClips, camsOf, flatten, setCam, setMulti, setSound, switchCam } from './multi.js';
 import * as O from './ops.js';
 import { Player } from './player.js';
@@ -553,6 +553,14 @@ export class App extends Emitter {
 
   // ---- シーケンス ----
 
+  /** シーケンスを写して増やす。開いているシーケンスは、そのまま */
+  dupSeq(ids = [this.s.id]) {
+    const made = [];
+    this.edit('シーケンスを複製', (s, p) => { for (const id of ids) { const q = seqOf(p, id), { seq } = O.copySeq(q, { name: freshName(p.seqs, `${q.name} のコピー`) }); p.seqs.splice(p.seqs.indexOf(q) + 1, 0, seq); made.push(seq.id); } });
+    const names = made.map((id) => `「${seqOf(this.p, id).name}」`);
+    toast(names.length > 2 ? `シーケンスを${names.length}個、複製しました。` : `${names.join('と')}を作りました。`, { action: { text: 'ひらく', run: () => this.store.enter(made[0]) } });
+    return made;
+  }
   newSeq(props, go = true) { const q = createSeq({ name: `シーケンス ${this.p.seqs.length + 1}`, ...props }); q.fixed = true; this.edit('新しいシーケンス', (s, p) => { p.seqs.push(q); }); if (go) this.store.enter(q.id); return q.id; }
 
   /** 1秒のコマ数を変える。再生位置も同じ時刻に合わせ直す */

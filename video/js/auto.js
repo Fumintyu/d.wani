@@ -83,13 +83,15 @@ function graph(A, { lv, f0, thr, spans, color = 'rgba(255, 92, 72, .34)', high =
 async function silence(A) {
   const ts = soundTracks(A);
   if (!ts.length) { toast('音の入ったクリップがありません。'); return; }
-  const { s, store } = A, fps = exact(s.fps), io = A.range(), mine = store.clips.filter((c) => c.kind === 'audio').map((c) => c.id), o = { min: 0.6, pad: 0.15, how: 'close' };
+  const { s, store } = A, fps = exact(s.fps), io = A.range(), mine = store.clips.filter((c) => c.kind === 'audio').map((c) => c.id), o = { min: 0.6, pad: 0.15, how: 'close', morph: false };
   keep('silence', o);
   let of = (ts.find((t) => t.id === s.ta && roleOf(A, t) === 'voice') || ts.find((t) => roleOf(A, t) === 'voice') || ts[0]).id, area = mine.length && mine.length < ts.flatMap((t) => t.clips).length ? 'sel' : io.set ? 'io' : 'all', thr = null, lv = [], cuts = [], f0 = 0, f1 = 0;
   const job = new Job(A, '無音の部分を自動で切る', { onclose: () => A.player.pause() });
   const chosen = () => (area === 'sel' ? ts.flatMap((t) => t.clips).filter((c) => mine.includes(c.id)) : (of === 'all' ? ts : ts.filter((t) => t.id === of)).flatMap((t) => t.clips));
   if (!(await job.run('音を調べています…', async (tick) => { await heard(A, mediasOf(A, ts.flatMap((t) => t.clips)), tick); return true; }))) return;
   const info = h('p', { class: 'au-sum' }), g = graph(A, { lv: () => lv, f0: () => f0, thr: () => thr ?? -40, spans: () => cuts });
+  const join = line('絵の飛び', check({ label: '切れ目をモーフでつなぐ', text: '切れ目をモーフでつないで、目立たなくする', get: () => o.morph, set: (v) => { o.morph = v; } }));
+  join.hidden = o.how !== 'close';
   const find = () => { cuts = quiet(lv, { thr, min: Math.max(1, nearFrame(o.min, s.fps)), pad: nearFrame(o.pad, s.fps), blip: nearFrame(0.08, s.fps) }); const cut = cuts.reduce((a, q) => a + q.b - q.a, 0) / fps, all = lengthOf(s) / fps; info.textContent = cuts.length ? `${cuts.length}か所・合計 ${secs(cut)}${o.how === 'close' ? `　→　仕上がり ${timecode(Math.round((all - cut) * fps), s.fps, 'sec').replace(/\.\d+$/, '')}（いまは ${timecode(lengthOf(s), s.fps, 'sec').replace(/\.\d+$/, '')}）` : ''}` : '切る所が見つかりません。「静かさの境目」を右へ動かしてみてください。'; if (job.ok) job.ok.disabled = !cuts.length; g.sync(); };
   const load = (fresh) => { const c = chosen(); [f0, f1] = area === 'io' ? [io.from, io.to] : [Math.min(...c.map((x) => x.f)), Math.max(...c.map(O.endOf))]; lv = levelsOf(A, c, f0, f1); if (fresh || thr === null) thr = guessLevel(lv); find(); job.sync(); };
   job.fill(h('p', { class: 'note' }, '話していない間を見つけて、つめます。赤い所が切る部分です。図を押すと、そこを聞けます。'),
@@ -97,7 +99,7 @@ async function silence(A) {
     (mine.length || io.set) && line('範囲', segment({ label: '範囲', items: [['all', '全体'], io.set && ['io', 'イン〜アウト'], mine.length && ['sel', '選んだクリップ']].filter(Boolean), get: () => area, set: (v) => { area = v; load(true); } })),
     g, knob('静かさの境目', { min: -66, max: -6, get: () => thr ?? -40, set: (v) => { thr = v; find(); }, text: dBs }, btn(null, '自動', () => { thr = guessLevel(lv); find(); job.sync(); }, { class: 'tiny' })),
     knob('これより長い間を切る', { min: 0.1, max: 3, step: 0.05, get: () => o.min, set: (v) => { o.min = v; find(); }, text: sec2 }), knob('前後に残す間', { min: 0, max: 0.8, step: 0.01, get: () => o.pad, set: (v) => { o.pad = v; find(); }, text: sec2 }),
-    line('切ったあと', segment({ label: '切ったあと', items: [['close', 'つめる'], ['gap', 'すき間のまま'], ['cut', '切り目だけ']], get: () => o.how, set: (v) => { o.how = v; find(); } })), info,
+    line('切ったあと', segment({ label: '切ったあと', items: [['close', 'つめる'], ['gap', 'すき間のまま'], ['cut', '切り目だけ']], get: () => o.how, set: (v) => { o.how = v; join.hidden = v !== 'close'; find(); } })), join, info,
     job.foot('切る', () => {
       if (!cuts.length) return false;
       save(A, 'silence', o);
@@ -105,6 +107,7 @@ async function silence(A) {
       A.edit('無音の部分を切る', (q) => {
         const set = new Set(O.withLinked(q, [...ids]).map((id) => O.find(q, id).t.id));
         for (const c of [...cuts].reverse()) { const a = f0 + c.a, b = f0 + c.b; if (o.how !== 'cut') { O.cutOut(q, a, b, { ripple: o.how === 'close', tracks: set }); continue; } for (const at of [b, a]) O.razor(q, q.tracks.filter((t) => set.has(t.id)).flatMap((t) => t.clips.filter((x) => x.f < at && O.endOf(x) > at).map((x) => x.id)), at); }
+        if (o.how === 'close' && o.morph) O.morphs(q, set, cuts.map((c, i) => f0 + c.a - cuts.slice(0, i).reduce((a, x) => a + x.b - x.a, 0)), nearFrame(0.4, q.fps));
       });
       store.select([]);
       A.player.seek(Math.min(A.f, lengthOf(A.s)));

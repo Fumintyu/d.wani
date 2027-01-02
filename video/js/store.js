@@ -5,9 +5,9 @@ import { parseCube } from './grade.js';
 import { addFontFile, whenFontsChange } from './fonts.js';
 import { isLegacy, upgrade } from './legacy.js';
 import { Background, MediaError, openMedia } from './media.js';
-import { contains, createProject, lengthOf, mediaIn, seqOf, withDefaults } from './model.js';
+import { contains, createProject, freshName, lengthOf, mediaIn, seqOf, withDefaults } from './model.js';
 import * as O from './ops.js';
-import { getMedia, getProject, putMedia, putProject, putVersion } from './storage.js';
+import { getMedia, getProject, mediaIds, putMedia, putProject, putVersion } from './storage.js';
 import { exact } from './time.js';
 import { debounce, Emitter, uid } from './util.js';
 
@@ -31,6 +31,9 @@ const PREFS = { snap: true, linked: true, magnet: false, scrub: true, tc: 'tc', 
 export const prefs = { ...PREFS };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('wanicut-pro') || '{}')); } catch { /* 使えないブラウザでは、毎回はじめの設定 */ }
 const keepPrefs = debounce(() => { try { localStorage.setItem('wanicut-pro', JSON.stringify(prefs)); } catch { /* 覚えられなくても困らない */ } }, 300);
+
+/** 前の版の作品を直すときに使う、素材の大きさなど */
+const factsOf = (m) => (m ? { name: m.name, w: m.w, h: m.h, duration: m.duration, hasAudio: m.hasAudio, kind: m.kind } : null);
 
 /**
  * 合図：change … 内容が変わった、select … 選択が変わった、media … 素材の準備が進んだ、load … 別の作品になった、
@@ -62,10 +65,10 @@ export class Store extends Emitter {
     for (const m of this.medias.values()) m.dispose();
     this.medias.clear(); this.missing.clear(); this.luts.clear();
     this.sel.clear(); this.pick = null; this.views = {};
-    const old = isLegacy(p), ids = old ? [...new Set([...p.clips, ...p.items, ...p.audio].map((o) => o.media).filter(Boolean))] : mediaIn(p), token = (this.token = {});
+    const old = isLegacy(p), ids = old ? mediaIds(p) : mediaIn(p), token = (this.token = {});
     if (old) { // 前の版の作品は、素材の大きさがわからないと直せない
       await Promise.all(ids.map((mid) => this.#openStored(mid, token)));
-      p = upgrade(p, (mid) => { const m = this.medias.get(mid); return m ? { name: m.name, w: m.w, h: m.h, duration: m.duration, hasAudio: m.hasAudio, kind: m.kind } : null; });
+      p = upgrade(p, (mid) => factsOf(this.medias.get(mid)));
     }
     this.p = withDefaults(p);
     this.hist = [{ label: old ? '新しい形に変換' : '開いたとき', snap: freeze(this.p), sel: [] }];
@@ -94,6 +97,44 @@ export class Store extends Emitter {
   }
   async #openLut({ id }) { const r = await getMedia(id).catch(() => null), q = r && parseCube(await r.blob.text()); if (q) { this.luts.set(id, q); this.emit('lut', id); } }
   async #openFont({ id, name }) { const r = await getMedia(id).catch(() => null); if (r) await addFontFile(id, name, r.blob).catch((e) => console.warn('書体を開けませんでした', name, e)); }
+
+  // ---- ほかの作品から写す ----
+
+  /** ほかの作品の中身を見る（前の版の作品は、いまの形に直して返す） */
+  async peek(pid) {
+    const r = await getProject(pid);
+    if (!r) return null;
+    if (!isLegacy(r.p)) return withDefaults(r.p);
+    const got = new Map();
+    for (const id of mediaIds(r.p)) try { const m = this.medias.get(id) || (await openMedia(await getMedia(id))); got.set(id, factsOf(m)); if (!this.medias.has(id)) m.dispose(); } catch { /* 開けない素材は、大きさがわからないまま直す */ }
+    return withDefaults(upgrade(r.p, (id) => got.get(id) || null));
+  }
+  /**
+   * ほかの作品 from のシーケンス（ids）と素材を、いまの作品に写す。名前のフォルダーを1つ作って、その中に元の並びで入れる。
+   * all が false なら、写すシーケンスで使っている素材だけ。{ bin, seqs: [写したシーケンスのid], assets: 増えた素材の数 }
+   */
+  async adopt(from, { ids = from.seqs.map((s) => s.id), all = true, name = from.name || '名前のない作品' } = {}) {
+    const { token } = this, want = new Set(), dig = (id) => { const s = seqOf(from, id); if (!s || want.has(id)) return; want.add(id); for (const c of O.allClips(s)) if (c.seq) dig(c.seq); };
+    ids.forEach(dig);
+    const seqs = from.seqs.filter((s) => want.has(s.id)), text = JSON.stringify(seqs), used = new Set(seqs.flatMap((s) => O.allClips(s).map((c) => c.media)).filter(Boolean)), assets = from.assets.filter((a) => all || used.has(a.media)), pick = (l) => l.filter((x) => all || text.includes(x.id)), luts = pick(from.luts), fonts = pick(from.fonts);
+    await Promise.all([...new Set([...used, ...assets.map((a) => a.media)])].filter((id) => !this.medias.has(id) && !this.missing.has(id)).map((id) => this.#openStored(id, token)));
+    if (token !== this.token) return null;
+    const made = { bin: uid(), seqs: [], assets: 0 }, tag = (a) => `${a.media}${a.sub ? `/${a.in}-${a.out}` : ''}`;
+    this.edit('ほかの作品から取り込む', (s, p) => {
+      const have = new Set(p.assets.map(tag)), fresh = assets.filter((a) => !have.has(tag(a))), bins = new Map(), twin = new Map(), tracks = new Map();
+      for (const o of [...fresh, ...seqs]) for (let b = from.bins.find((x) => x.id === o.bin); b && !bins.has(b.id); b = from.bins.find((x) => x.id === b.up)) bins.set(b.id, uid());
+      const home = (id) => bins.get(id) || made.bin;
+      p.bins.push({ id: made.bin, name, up: null, at: Date.now() }, ...from.bins.filter((b) => bins.has(b.id)).map((b) => ({ ...structuredClone(b), id: bins.get(b.id), up: home(b.up) })));
+      for (const a of fresh) p.assets.push({ ...structuredClone(a), id: uid(), bin: home(a.bin) });
+      for (const q of seqs) { const r = O.copySeq(q, { bin: home(q.bin), name: p.seqs.some((x) => x.name === q.name) ? freshName(p.seqs, `${q.name}（${name}）`) : q.name }); twin.set(q.id, r.seq.id); for (const [a, b] of r.tracks) tracks.set(a, b); p.seqs.push(r.seq); made.seqs.push(r.seq.id); }
+      for (const id of made.seqs) for (const c of O.allClips(seqOf(p, id))) { if (c.seq) c.seq = twin.get(c.seq) || c.seq; if (c.cam) c.cam = tracks.get(c.cam) || c.cam; }
+      for (const [to, l] of [[p.luts, luts], [p.fonts, fonts]]) for (const x of l) if (!to.some((y) => y.id === x.id)) to.push(structuredClone(x));
+      made.assets = fresh.length;
+    });
+    await Promise.all([...luts.filter((x) => !this.luts.has(x.id)).map((x) => this.#openLut(x)), ...fonts.map((x) => this.#openFont(x))]);
+    this.emit('media', null);
+    return made;
+  }
 
   // ---- 素材を加える ----
 

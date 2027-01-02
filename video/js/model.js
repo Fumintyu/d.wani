@@ -109,6 +109,9 @@ export const settingsFrom = (m) => ({ ...(({ w, h }) => ({ w, h }))(nearestSize(
 /** シーケンスの長さ（コマ数） */
 export const lengthOf = (s) => s.tracks.reduce((a, t) => t.clips.reduce((b, c) => Math.max(b, c.f + c.n), a), 0);
 
+/** ほかとかぶらない名前 */
+export const freshName = (list, base) => { const have = new Set(list.map((x) => x.name)); let n = base; for (let i = 2; have.has(n); i++) n = `${base} ${i}`; return n; };
+
 /** 使っている素材の id を全部集める */
 export const mediaIn = (p) => [...new Set([...p.assets.map((a) => a.media), ...p.seqs.flatMap((s) => s.tracks.flatMap((t) => t.clips.map((c) => c.media)))].filter(Boolean))];
 

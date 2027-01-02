@@ -615,6 +615,16 @@ export function copyClips(s, ids) {
   for (const { c } of hits) for (const e of c.fx || []) { const j = e.type === 'matte' ? tracksOf(s, 'v').findIndex((t) => t.id === e.p.track) : -1; if (j >= 0) shapes[e.p.track] = j - low.v; }
   return { fps: s.fps, shapes, list: hits.map(({ c, t }) => ({ type: t.type, i: tracksOf(s, t.type).indexOf(t) - low[t.type], c: { ...copyOf(c), f: c.f - f0 } })) };
 }
+/** シーケンスの写しを作る。トラック・クリップ・組の番号は、写した先で新しくする。{ seq, tracks: 前のトラック → 新しいトラック } */
+export function copySeq(s, props = {}) {
+  const q = { ...structuredClone(s), id: uid(), ...props }, tracks = new Map(q.tracks.map((t) => [t.id, uid()])), ids = new Map(), re = (k) => { if (!k) return null; if (!ids.has(k)) ids.set(k, uid()); return ids.get(k); };
+  q.tv = tracks.get(q.tv) || null; q.ta = tracks.get(q.ta) || null;
+  for (const t of q.tracks) {
+    t.id = tracks.get(t.id);
+    for (const c of t.clips) { c.id = uid(); c.link = re(c.link); c.grp = re(c.grp); for (const e of c.fx || []) if (e.type === 'matte' && tracks.has(e.p.track)) e.p.track = tracks.get(e.p.track); }
+  }
+  return { seq: q, tracks };
+}
 /** 貼りつける。組とグループの番号は振り直す */
 export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
   const ids = new Map(), fresh = (k) => { if (!k) return null; if (!ids.has(k)) ids.set(k, uid()); return ids.get(k); };
@@ -751,6 +761,14 @@ export function setTrans(s, id, side, x) {
   const prev = prevOf(t, c);
   if (prev && x) prev.to = null;
   return id;
+}
+
+/** 途中を切って詰めた切れ目（コマの位置の一覧）に、モーフをつける。短いクリップでは、前後どうしがぶつからない長さにする */
+export function morphs(s, tracks, at, n) {
+  for (const t of tracksOf(s, 'v')) if (tracks.has(t.id) && !t.lock) for (const f of at) {
+    const c = t.clips.find((x) => x.f === f), a = c && prevOf(t, c), m = a && Math.min(n, a.n - (a.n % 2), c.n - (c.n % 2));
+    if (m >= 4 && a.media === c.media && a.seq === c.seq && ['video', 'seq'].includes(c.kind) && !c.ti) setTrans(s, c.id, 'ti', { type: 'morph', n: m, al: 0.5 });
+  }
 }
 
 // ---- 検査（テストと、読み込んだデータの手当て） --------------------------------

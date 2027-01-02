@@ -21,6 +21,7 @@ export function makeCmds(A) {
   add('ファイル', [
     ['home', '作品の一覧へ', 'Ctrl+Alt+H', () => A.emit('home'), { icon: 'back' }],
     ['import', '素材を読み込む…', 'Ctrl+I', () => A.emit('import'), { icon: 'plus' }],
+    ['adopt', 'ほかの作品から取り込む…', null, () => A.emit('adopt'), { icon: 'folder' }],
     ['export', '動画を書き出す…', 'Ctrl+M', () => A.emit('export'), { icon: 'share', on: any }],
     ['queue', '続けて書き出す（予約の一覧）…', null, () => A.emit('export', { list: true }), { icon: 'list', on: () => A.p.seqs.some((s) => lengthOf(s)) }],
     ['still', 'いまの画面を画像で保存…', 'Ctrl+Shift+E', () => A.emit('still'), { icon: 'camera', on: any }],
@@ -94,6 +95,7 @@ export function makeCmds(A) {
     ['gap', 'すき間を詰める', null, () => A.closeGap(), { on: any }],
     ['gaps', 'すき間を全部詰める', null, () => A.closeAll(), { on: any }],
     ['newSeq', '新しいシーケンス…', 'Ctrl+N', () => A.emit('newseq'), { icon: 'film' }],
+    ['dupSeq', 'シーケンスを複製', null, () => A.dupSeq(), { icon: 'dup' }],
     ['seqSet', 'シーケンスの設定…', null, () => A.emit('seqset'), { icon: 'gear' }],
     ['addV', '映像トラックを追加', null, () => A.edit('トラックを追加', (q) => { O.addTrack(q, 'v'); })], ['addA', '音声トラックを追加', null, () => A.edit('トラックを追加', (q) => { O.addTrack(q, 'a'); })], ['trackLine', 'トラック全体の音量の線を出す・しまう', null, () => { if (A.phone) { A.emit('open', 'mixer'); return; } const on = A.s.tracks.some((t) => t.line); A.edit('線の表示', (q) => { for (const t of O.tracksOf(q, 'a')) t.line = on ? '' : 'vol'; }, { settle: false }); }, { icon: 'graph', on: any, check: () => !A.phone && !!A.s?.tracks.some((t) => t.line) }], ['addC', '字幕トラックを追加', null, () => { A.edit('字幕トラックを追加', (q) => { O.addTrack(q, 'c'); }); A.emit('open', 'caps'); }],
     ['fit', '全体を表示', '\\', () => A.tl.fit(), { icon: 'expand' }],
@@ -178,10 +180,10 @@ export function menuOf(A, list) {
 
 /** 上のメニュー */
 export const BAR = [
-  ['ファイル', ['home', null, 'import', 'rec', 'cam', 'capsin', null, 'save', 'versions', 'name', null, 'export', 'queue', 'still', 'capsout', 'pack', 'xml']],
+  ['ファイル', ['home', null, 'import', 'adopt', 'rec', 'cam', 'capsin', null, 'save', 'versions', 'name', null, 'export', 'queue', 'still', 'capsout', 'pack', 'xml']],
   ['編集', ['undo', 'redo', null, 'cut', 'copy', 'paste', 'pasteIns', 'pasteAttr', 'dup', null, 'del', 'rdel', null, 'all', 'after', 'none', null, 'find', 'keys', 'prefs']],
   ['クリップ', (A) => ['speed', 'rev', 'freeze', null, { text: 'エフェクト', icon: 'fx', sub: fxMenu(A) }, { text: 'トランジション', icon: 'trans', sub: transMenu(A) }, 'matte', 'pasteAttr', 'clearFx', null, 'gain', 'norm', 'detach', null, { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, null, 'link', 'group', 'ungroup', 'nest', 'off', null, 'rename', 'replace', 'reveal', 'match']],
-  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', 'trimMode', 'join', 'joinAll', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'seqSet', null, 'multicam', 'flatcam', null, 'addV', 'addA', 'addC', 'trackLine', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
+  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', 'trimMode', 'join', 'joinAll', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'dupSeq', 'seqSet', null, 'multicam', 'flatcam', null, 'addV', 'addA', 'addC', 'trackLine', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
   ['追加', ['text', 'black', 'color', 'adjust', null, 'rec', 'cam']],
   ['自動', ['silence', 'scenes', null, 'beats', 'remix', null, 'autocap', 'duck', 'syncA', 'multicam', null, 'track', 'stab', 'reframe', null, 'proxy', 'bake', 'unbake']],
   ['マーカー', ['in', 'out', 'markClip', 'clearIO', 'goIn', 'goOut', null, 'marker', 'nextM', 'prevM', 'clearM', null, 'chapters']],

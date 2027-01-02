@@ -2,6 +2,9 @@
 //
 //  mid … まん中で前後が入れ替わるもの。片側だけにつけたときは、半分だけを使う
 //  dur … おすすめの長さ（秒）
+//  join … 動きを調べて、前後の絵を近づけながらつなぐ（flow.js）
+
+import { between } from './flow.js';
 
 const num = (k, name, min, max, def, unit = '', step = 1) => ({ k, name, type: 'num', min, max, def, unit, step });
 const ang = (k, name, def = 0) => ({ k, name, type: 'num', min: -360, max: 360, def, unit: '°', step: 1 });
@@ -14,6 +17,7 @@ const soft = num('f', '境目のぼかし', 0, 100, 0, '%'), edge = num('w', '�
 
 export const TRANS = [
   { id: 'dissolve', cat: 'ディゾルブ', name: 'クロスディゾルブ', en: 'cross dissolve とけこむ', dur: 1, p: [], glsl: 'vec4 tr(vec2 uv){ return mix(A(uv), B(uv), k); }' },
+  { id: 'morph', cat: 'ディゾルブ', name: 'モーフ（切れ目かくし）', en: 'morph cut モーフカット ジャンプカット なめらか つなぐ', dur: 0.5, join: true, p: [], note: '同じ場面の途中を切った所（話の間をつめた所など）の、絵の飛びを目立たなくします。ちがう場面どうしでは、とけこむように切りかわります。', glsl: 'vec4 tr(vec2 uv){ return mix(A(uv), B(uv), k); }' },
   { id: 'film', cat: 'ディゾルブ', name: 'フィルムディゾルブ', en: 'film dissolve', dur: 1, p: [], glsl: 'vec4 tr(vec2 uv){ vec4 x = A(uv), y = B(uv); vec4 m = mix(vec4(toLin(un(x).rgb)*x.a,x.a), vec4(toLin(un(y).rgb)*y.a,y.a), k); return vec4(toGam(un(m).rgb)*m.a, m.a); }' },
   { id: 'add', cat: 'ディゾルブ', name: '加算ディゾルブ', en: 'additive dissolve', dur: 1, p: [], glsl: 'vec4 tr(vec2 uv){ return min(A(uv)*min(1.,2.-2.*k)+B(uv)*min(1.,2.*k), 1.); }' },
   { id: 'black', cat: 'ディゾルブ', name: '暗転', en: 'dip to black 黒', dur: 1, mid: true, p: [col('c', '色', '#000000')], glsl: 'vec4 tr(vec2 uv){ vec4 c = vec4(p_c,1.); return k < .5 ? mix(A(uv),c,k*2.) : mix(c,B(uv),k*2.-1.); }' },
@@ -76,8 +80,10 @@ export const TRANS_CATS = [...new Set(TRANS.map((x) => x.cat))];
 export const transDefaults = (id) => structuredClone(Object.fromEntries(transOf(id).p.map((x) => [x.k, x.def])));
 
 /** a から b へ、進み具合 k の絵を dst に描く。a か b がないときは透明として扱う */
-export function applyTrans(g, type, params, a, b, k, U, dst) {
-  const def = transOf(type), u = { a: a || g.none, b: b || g.none, U, asp: dst.w / dst.h, res: [dst.w, dst.h] };
+export function applyTrans(g, type, params, a, b, k, U, dst, { high = false, lite = false } = {}) {
+  const def = transOf(type);
+  if (def.join && a && b && !lite) { const t = between(g, 'join', a, b, k, high); g.draw('tr-copy', 'void main(){ o = texture(tex,uv); }', { tex: t }, dst); g.free(t); return dst; }
+  const u = { a: a || g.none, b: b || g.none, U, asp: dst.w / dst.h, res: [dst.w, dst.h] };
   u.k = !def.mid || (a && b) ? k : a ? k / 2 : 0.5 + k / 2;
   for (const x of def.p) { const v = params?.[x.k] ?? x.def; u['p_' + x.k] = x.type === 'color' ? rgb(v) : x.type === 'bool' ? +!!v : v; }
   const has = (k) => def.p.some((x) => x.k === k), cut = def.glsl.includes('cut(') ? CUT.replace('W*U', has('w') ? 'p_w*U' : '0.').replace('IC', has('w') ? 'p_c' : 'vec3(0.)') : '';

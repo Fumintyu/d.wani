@@ -1,5 +1,6 @@
 // メニューやボタンの合図を、小窓や処理につなぐ。PC用とスマホ用の画面で同じものを使う。
 
+import { adoptDialog } from './adopt.js';
 import { attrsDialog, gainDialog, helpDialog, keepDialog, keysDialog, markDialog, newSeqDialog, palette, prefsDialog, renameProject, showText, speedDialog, versionsDialog } from './dialogs.js';
 import { openExport, openStill } from './export-ui.js';
 import { filesFrom, importTo, loading, pickFiles, safeName, saveFile } from './files.js';
@@ -24,7 +25,7 @@ export function wire(A) {
   const { store } = A, on = (k, fn) => A.on(k, fn);
   on('import', (o) => pickFiles().then((f) => addFiles(A, f, o || {})).then((l) => l && A.emit('imported', l)));
   on('export', (o) => openExport(A, o)); on('still', () => openStill(A));
-  on('versions', () => versionsDialog(A)); on('pack', () => packDialog(A)); on('xml', () => xmlDialog(A));
+  on('versions', () => versionsDialog(A)); on('pack', () => packDialog(A)); on('adopt', () => adoptDialog(A)); on('xml', () => xmlDialog(A));
   on('capsin', () => A.caps?.load()); on('capsout', () => { A.emit('open', 'caps'); A.caps?.save('srt'); });
   on('rename', () => renameProject(A)); on('attrs', () => attrsDialog(A)); on('palette', () => palette(A)); on('keys', () => keysDialog(A));
   on('speed', () => speedDialog(A)); on('gain', () => gainDialog(A)); on('normalize', (o) => normalize(A, o));
