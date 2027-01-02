@@ -26,6 +26,8 @@ export const nearestSize = (w, h) => SIZES.slice(0, 3).reduce((a, b) =>
 // ---- クリップの初期値 ------------------------------------------------------
 
 const BASE = { f: 0, n: 1, z: 0, off: false, label: '', name: '', link: null, grp: null, k: {} };
+/** ゆっくりにした動画などで、コマとコマの間をどうつなぐか（clip.tw） */
+export const TWEENS = [['', 'そのまま（いちばん近いコマ）'], ['mix', '前後のコマを重ねる'], ['flow', '間の絵を作る（なめらか）']];
 const SRC = { in: 0, speed: 1, rev: false, ramp: null };
 export const VIS = {
   fit: 'contain', back: '', x: 0, y: 0, uni: true, sx: 100, sy: 100, rot: 0, ax: 0, ay: 0, op: 100, blend: 'normal', mb: 0,
@@ -42,7 +44,7 @@ export const TEXT = {
 export const SHAPE = { type: 'rect', w: 40, h: 40, r: 0, pts: 5, inner: 50, fill: '#4db077', fill2: '', ga: 90, fo: 100, line: '#ffffff', lw: 0, sh: 0, shc: '#000000', sha: 90, shd: 2, shb: 4, dash: false, open: false, path: [] };
 
 export const KINDS = {
-  video: { ...SRC, ...VIS }, image: { ...VIS }, seq: { ...SRC, ...VIS }, audio: { ...SRC, ...SND },
+  video: { ...SRC, tw: '', ...VIS }, image: { ...VIS }, seq: { ...SRC, ...VIS }, audio: { ...SRC, ...SND },
   color: { ...VIS, color: '#000000', color2: '', ga: 90 }, adjust: { ...VIS }, text: { ...VIS, t: TEXT }, shape: { ...VIS, s: SHAPE }, cap: { s: '' },
 };
 const copy = (v) => (v && typeof v === 'object' ? structuredClone(v) : v);

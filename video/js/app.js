@@ -274,6 +274,7 @@ export class App extends Emitter {
 
   /** 映像エフェクトをつける。ids を省くと、選んでいるクリップ */
   addFx(type, ids = [...this.sel], p = {}) {
+    if (type === 'matte' && !p.track) return this.matte(true, ids);
     const def = fxOf(type), list = this.#take(ids, (c) => isVisual(c));
     if (!def || !list.length) { toast('エフェクトをつけたい映像を選んでください。'); return null; }
     if (def.made) { const v = list.filter((x) => O.find(this.s, x).c.kind === 'video'); if (!v.length) { toast(`${def.name}は、動画につけられます。`); return null; } this.emit('auto', def.made, { ids: v }); return null; }
@@ -282,6 +283,27 @@ export class App extends Emitter {
     prefs.recentFx = [type, ...prefs.recentFx.filter((x) => x !== type)].slice(0, 12);
     this.store.pref('recentFx', prefs.recentFx);
     this.emit('added', { id, kind: 'fx' });
+    return id;
+  }
+  /** 切り抜いているか（選んでいる映像か、形に使っている文字・図形） */
+  get matted() { const { s } = this; return this.store.clips.flatMap((c) => { const t = O.find(s, c.id).t; return [c, ...O.tracksOf(s, 'v').flatMap((q) => q.clips).filter((x) => x.f < O.endOf(c) && c.f < O.endOf(x) && x.fx.some((e) => e.type === 'matte' && e.p.track === t.id))]; }).filter((c) => c.fx?.some((e) => e.type === 'matte')); }
+  /** 上に重なっている文字や図形の形で、下の映像を切り抜く。on を省くと、切り抜いてあればやめる */
+  matte(on = !this.matted.length, ids = [...this.sel]) {
+    const { s } = this, vs = O.tracksOf(s, 'v'), at = (c) => vs.findIndex((t) => t.clips.includes(c)), meet = (a, b) => a.f < O.endOf(b) && b.f < O.endOf(a);
+    if (!on) { const l = this.matted.map((c) => c.id); this.edit('切り抜きをやめる', (q) => { for (const id of l) { const c = O.find(q, id).c; for (const e of c.fx) if (e.type === 'matte') dropKeys(c, `fx.${e.id}`); c.fx = c.fx.filter((e) => e.type !== 'matte'); } }); return null; }
+    const l = ids.map((id) => O.find(s, id)?.c).filter((c) => c && isVisual(c)).sort((a, b) => at(a) - at(b)), c = l[0];
+    if (!c) { toast('切り抜きたい映像か、形にする文字・図形を選んでください。'); return null; }
+    let top = l.at(-1), low = l.filter((x) => at(x) < at(top));
+    if (!low.length) { // 1つだけ選んでいるとき。文字と図形は「形」に、ほかは「中身」にする
+      const up = vs.slice(at(c) + 1).find((t) => t.clips.some((x) => meet(x, c))), down = vs.slice(0, at(c)).findLast((t) => t.clips.some((x) => meet(x, c)));
+      if (down && (['text', 'shape'].includes(c.kind) || !up)) low = down.clips.filter((x) => meet(x, c)); else if (up) { top = up.clips.find((x) => meet(x, c)); low = l; } else { toast('切り抜くには、映像と、その上のトラックに重ねた文字や図形が必要です。'); return null; }
+    }
+    const track = vs[at(top)].id, go = low.map((x) => x.id);
+    let id;
+    this.edit('形で切り抜く', (q) => { for (const x of go) { const k = O.find(q, x).c, e = k.fx.find((y) => y.type === 'matte'); if (e) { e.on = true; e.p.track = track; id = e.id; } else k.fx.push({ id: (id = uid()), type: 'matte', on: true, p: { ...fxDefaults('matte'), track } }); } });
+    this.store.select(go);
+    this.emit('added', { id, kind: 'fx' });
+    toast(`「${(top.name || KIND_NAME[top.kind]).slice(0, 12)}」の形で切り抜きました。映像は、その形が出ている間だけ見えます。`, { ms: 4200 });
     return id;
   }
   addAfx(list, ids = [...this.sel], label = null) {

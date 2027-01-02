@@ -4,11 +4,12 @@
 //        → 置き場所に合わせて変形 → 下の絵に重ねる
 
 import { Gpu, SHARP } from './gpu.js';
+import { between } from './flow.js';
 import { applyFx, blur, fxDefaults, fxOf } from './fx.js';
 import { Grader } from './grade.js';
 import { seqOf, srcAt } from './model.js';
 import { charMotion, wholeMotion } from './motion.js';
-import { baseOf, captionsAt, fitted, frameOf, innerFrame, matrixOf, sceneAt, stateAt } from './scene.js';
+import { baseOf, captionsAt, fitted, frameOf, innerFrame, matrixOf, mattesOf, sceneAt, stateAt, tweened } from './scene.js';
 import { pathInto, shapeSprite } from './shape.js';
 import { stabAt } from './stab.js';
 import { gradient, textSprite } from './text.js';
@@ -51,6 +52,8 @@ void main(){ vec2 s = res*box.zw, q = rot(-ang)*(((uv-box.xy)/box.zw-c)*s), h = 
   if (shape == 0) { vec2 n = q/h; float k = length(n), g = length(q/(h*h)); d = g > 1e-7 ? k*(k-1.)/g : -min(h.x,h.y); } else { float m = r*min(h.x,h.y); vec2 e = abs(q)-h+m; d = length(max(e,0.))+min(max(e.x,e.y),0.)-m; }
   float v = f > .5 ? 1.-smoothstep(-f, f, d) : clamp(.5-d,0.,1.); if (inv) v = 1.-v; v *= op; float p = texture(tex,uv).a; if (first) p = mode == 0 ? 0. : 1.; o = vec4(mode == 0 ? p+v-p*v : mode == 1 ? p*(1.-v) : p*v); }`;
 const PATH = 'uniform sampler2D m; uniform int mode; uniform float op; uniform bool inv, first; void main(){ float v = texture(m,uv).a; if (inv) v = 1.-v; v *= op; float p = texture(tex,uv).a; if (first) p = mode == 0 ? 0. : 1.; o = vec4(mode == 0 ? p+v-p*v : mode == 1 ? p*(1.-v) : p*v); }';
+/** 別のトラックの絵の、形か明るさで切り抜く */
+const MATTE = 'uniform sampler2D m; uniform int by; uniform bool inv; void main(){ vec4 q = texture(m,uv); float k = clamp(by == 1 ? luma(q.rgb) : q.a, 0., 1.); o = texture(tex,uv)*(inv ? 1.-k : k); }';
 const M_MODES = { add: 0, sub: 1, int: 2 };
 
 export class Renderer {
@@ -75,7 +78,8 @@ export class Renderer {
 
   /**
    * シーケンス s の f コマ目を canvas いっぱいに描く。
-   * image({ c, key, seq, f, side }) は、その素材の絵 { img, key, w, h, alpha } を返す関数（まだなければ null）
+   * image({ c, key, seq, f, next }) は、その素材の絵 { img, key, w, h, alpha } を返す関数（まだなければ null）。
+   * 動画なら at（そのコマの時刻）と want（ほしかった時刻）も返すと、コマとコマの間の絵を作れる
    * opt … { high: 拡大をなめらかに, alpha: 透明なところを市松模様に, tap(描きこみ先): 途中の絵を受け取る }
    */
   draw(p, s, f, image, { high = true, alpha = false, tap = null, only = null } = {}) {
@@ -109,38 +113,56 @@ export class Renderer {
   }
 
   #frame(x, s, f, W, H, path) {
-    const g = this.#g;
+    const g = this.#g, list = sceneAt(s, f), was = x.at;
+    x.at = { list, mattes: new Map(), busy: new Set() };
     let acc = g.clear(g.target(W, H));
-    for (const e of sceneAt(s, f)) {
-      if (x.only && !x.only(e, path)) continue;
-      if (e.c) { acc = this.#clip(x, s, e.c, f, acc, path, 1); continue; }
-      const { a, b } = e;
-      if ((a && a.kind === 'adjust') || (b && b.kind === 'adjust')) { if (a) acc = this.#clip(x, s, a, f, acc, path, 1 - e.k); if (b) acc = this.#clip(x, s, b, f, acc, path, e.k); continue; }
-      const one = (c) => (c ? this.#clip(x, s, c, f, g.clear(g.target(W, H)), path, 1, true) : null), ta = one(a), tb = one(b), d = g.target(W, H);
-      applyTrans(g, e.x.type, e.x.p, ta, tb, e.k, (Math.min(W, H) / 1080), d);
-      g.draw('copy', COPY, { tex: d }, acc, { blend: 'over' });
-      g.free(ta, tb, d);
-    }
+    for (const e of list) if (!e.matte && (!x.only || x.only(e, path))) acc = this.#entry(x, s, e, f, acc, path);
+    g.free(...x.at.mattes.values());
+    x.at = was;
     return acc;
   }
+  /** トラック1本分の絵を、acc に重ねる */
+  #entry(x, s, e, f, acc, path) {
+    const g = this.#g, { w: W, h: H } = acc, { a, b } = e;
+    if (e.c) return this.#clip(x, s, e.c, f, acc, path, 1);
+    if ((a && a.kind === 'adjust') || (b && b.kind === 'adjust')) { if (a) acc = this.#clip(x, s, a, f, acc, path, 1 - e.k); if (b) acc = this.#clip(x, s, b, f, acc, path, e.k); return acc; }
+    const one = (c) => (c ? this.#clip(x, s, c, f, g.clear(g.target(W, H)), path, 1, true) : null), ta = one(a), tb = one(b), d = g.target(W, H);
+    applyTrans(g, e.x.type, e.x.p, ta, tb, e.k, (Math.min(W, H) / 1080), d);
+    g.draw('copy', COPY, { tex: d }, acc, { blend: 'over' });
+    g.free(ta, tb, d);
+    return acc;
+  }
+  /** 切り抜く形にするトラックの絵。同じ形を何度使っても、描くのは1回だけ */
+  #mattes(x, s, raw, f, path, W, H) {
+    const g = this.#g, { list, mattes, busy } = x.at, out = [];
+    for (const m of mattesOf(s, raw)) {
+      if (busy.has(m.id)) continue; // 互いに切り抜き合っているとき
+      if (!mattes.has(m.id)) { const e = list.find((q) => q.t.id === m.id); let t = g.clear(g.target(W, H)); busy.add(m.id); if (e) t = this.#entry(x, s, e, f, t, path); busy.delete(m.id); mattes.set(m.id, t); }
+      out.push({ ...m, t: mattes.get(m.id) });
+    }
+    return out;
+  }
+  #cut(t, cuts) { const g = this.#g; for (const m of cuts) { const d = g.target(t.w, t.h); g.draw('matte', MATTE, { tex: t, m: m.t, by: m.by, inv: m.inv }, d); g.free(t); t = d; } return t; }
 
   /** クリップを1つ、acc に重ねる。新しい描きこみ先を返すことがある */
   #clip(x, s, raw, f, acc, path, fade, alone = false) {
     const g = this.#g, c = stateAt(raw, f), u = f - raw.f, rest = this.rest === raw.id;
-    if (raw.kind === 'adjust') return this.#adjust(x, s, raw, c, f, acc, fade);
+    if (raw.kind === 'adjust') return this.#adjust(x, s, raw, c, f, acc, fade, path);
     const op = (clamp(c.op, 0, 100) / 100) * fade, m = wholeMotion(c, u, raw.n, s.fps, rest);
     if (op * (m?.a ?? 1) <= 0.0005) return acc;
     const k = acc.w / s.w, l = this.#layer(x, s, raw, c, f, k, path);
     if (!l) return acc;
     const done = this.#effects(x, s, raw, c, f, l, m);
-    const box = { w: done.bw, h: done.bh };
-    if (c.back === 'blur' && ['video', 'image', 'seq'].includes(raw.kind)) this.#backdrop(x, s, done, box, c.rot, op, acc);
+    const box = { w: done.bw, h: done.bh }, cuts = this.#mattes(x, s, raw, f, path, acc.w, acc.h);
     const blend = alone ? 'normal' : c.blend || 'normal', mode = MODES.indexOf(blend);
-    const plain = mode <= 0 && !(c.mb > 0 && this.#moves(raw, f)), dst = plain ? acc : g.clear(g.target(acc.w, acc.h));
+    const plain = mode <= 0 && !cuts.length && !(c.mb > 0 && this.#moves(raw, f));
+    let dst = plain ? acc : g.clear(g.target(acc.w, acc.h));
+    if (c.back === 'blur' && ['video', 'image', 'seq'].includes(raw.kind)) this.#backdrop(x, s, done, box, c.rot, op, cuts.length ? dst : acc);
     const put = (cc, mm, alpha, how) => this.#place(x, s, done, matrixOf(s, cc, box, mm), cc, mm, alpha, dst, how, k);
     if (c.mb > 0 && this.#moves(raw, f)) { const n = 16; for (let i = 0; i < n; i++) { const t = f + ((i + 0.5) / n - 0.5) * (c.mb / 360); put(stateAt(raw, t), wholeMotion(c, t - raw.f, raw.n, s.fps, rest), (op * (m?.a ?? 1)) / n, 'add'); } } else put(c, m, op * (m?.a ?? 1), plain ? 'over' : null);
     this.#drop(done);
     if (plain) return acc;
+    dst = this.#cut(dst, cuts);
     if (mode <= 0) { g.draw('copy', COPY, { tex: dst }, acc, { blend: 'over' }); g.free(dst); return acc; }
     const out = g.target(acc.w, acc.h);
     g.draw('blend', BLEND, { tex: acc, top: dst, mode, seed: f }, out);
@@ -192,8 +214,13 @@ export class Renderer {
       case 'video': case 'image': {
         const src = x.image({ c: raw, key: path + raw.id, seq: s, f, k });
         if (!src) { this.stale = true; return null; }
-        const t = this.#upload(src.still ? 'still:' + src.key : path + raw.id, src, !!src.still), b = fitted(s, c, src);
-        return { ...full, t, w: t.w, h: t.h, bw: b.w, bh: b.h, U: (t.w / b.w) * base, solid: !src.alpha };
+        let t = this.#upload(src.still ? 'still:' + src.key : path + raw.id, src, !!src.still), own = false;
+        const b = fitted(s, c, src), nx = src.at !== undefined && tweened(raw) ? x.image({ c: raw, key: `${path}${raw.id}+`, seq: s, f, k, next: true }) : null;
+        if (nx?.at > src.at + 1e-6) { // 前のコマ（src）と次のコマ（nx）の間の、ちょうどその時刻の絵を作る
+          const q = (src.want - src.at) / (nx.at - src.at), t2 = q > 0.02 && this.#upload(`${path}${raw.id}+`, nx);
+          if (q >= 0.98) t = t2; else if (q > 0.02) { t = between(g, this.lite && !x.high ? 'mix' : raw.tw, t, t2, q, x.high); own = true; }
+        }
+        return { ...full, t, own, w: t.w, h: t.h, bw: b.w, bh: b.h, U: (t.w / b.w) * base, solid: !src.alpha };
       }
       case 'seq': {
         const q = seqOf(x.p, raw.seq);
@@ -226,7 +253,7 @@ export class Renderer {
   // ---- エフェクト・マスク ----
 
   #effects(x, s, raw, c, f, l, m) {
-    const fx = (c.fx || []).filter((e) => e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).time), inside = fx.filter((e) => !fxOf(e.type).after && fxOf(e.type).stage !== 'mask'), outside = fx.filter((e) => fxOf(e.type).after), shape = fx.filter((e) => fxOf(e.type).stage === 'mask');
+    const fx = (c.fx || []).filter((e) => e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).apart), inside = fx.filter((e) => !fxOf(e.type).after && fxOf(e.type).stage !== 'mask'), outside = fx.filter((e) => fxOf(e.type).after), shape = fx.filter((e) => fxOf(e.type).stage === 'mask');
     for (const e of inside) l = this.#fx(x, s, raw, c, f, l, e);
     if (m?.b > 0.004) { const r = m.b * 90 * l.U; l = this.#pad(l, l.solid ? 0 : m.b * 130); const t = blur(this.#g, l.t, r); this.#drop(l); l = { ...l, t, own: true }; }
     for (const e of shape) l = this.#fx(x, s, raw, c, f, l, e);
@@ -297,18 +324,18 @@ export class Renderer {
   }
 
   /** 調整レイヤー。下に見えている絵全体に、エフェクトをかける */
-  #adjust(x, s, raw, c, f, acc, fade) {
+  #adjust(x, s, raw, c, f, acc, fade, path) {
     const op = (clamp(c.op, 0, 100) / 100) * fade * (wholeMotion(c, f - raw.f, raw.n, s.fps, this.rest === raw.id)?.a ?? 1), on = (c.fx || []).some((e) => e.on !== false);
     if (!on || op <= 0) return acc;
     const g = this.#g, base = { t: acc, own: false, w: acc.w, h: acc.h, box: [0, 0, 1, 1], bw: s.w, bh: s.h, U: (acc.w / s.w) * baseOf(s), solid: true, cropped: true };
     let l = base;
-    for (const e of c.fx) if (e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).time) l = this.#fx(x, s, raw, c, f, l, e);
+    for (const e of c.fx) if (e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).apart) l = this.#fx(x, s, raw, c, f, l, e);
     if (l === base) return acc;
     const blend = MODES.indexOf(c.blend || 'normal');
     let top = l.t, out;
     if (blend > 0) { const d = g.target(acc.w, acc.h); g.draw('blend', BLEND, { tex: acc, top: l.t, mode: blend, seed: f }, d); this.#drop(l); l = { ...l, t: d, own: true }; top = d; }
     const z = this.#cropOf(c), masks = c.masks?.length ? [...c.masks] : [];
-    const m = masks.length ? this.#mask(masks, base) : g.clear(g.target(acc.w, acc.h), 1, 1, 1, 1);
+    const m = this.#cut(masks.length ? this.#mask(masks, base) : g.clear(g.target(acc.w, acc.h), 1, 1, 1, 1), this.#mattes(x, s, raw, f, path, acc.w, acc.h));
     out = g.target(acc.w, acc.h);
     g.draw('adjust', 'uniform sampler2D top, m; uniform float op; uniform vec4 crop; void main(){ vec2 e = step(crop.xy,uv)*step(uv,crop.zw); vec4 a = texture(tex,uv), b = texture(top,uv); o = mix(a, b, texture(m,uv).a*op*e.x*e.y); }', { tex: acc, top, m, op, crop: z || [0, 0, 1, 1] }, out);
     this.#drop(l);

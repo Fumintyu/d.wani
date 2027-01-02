@@ -12,6 +12,7 @@ export function quickPic(A, g, s, f, x, y, w, h, deep = 0) {
   const k = Math.min(w / s.w, h / s.h);
   g.translate(x + w / 2, y + h / 2); g.scale(k, k); g.translate(-s.w / 2, -s.h / 2);
   for (const e of sceneAt(s, f)) {
+    if (e.matte) continue;
     const c = e.c || (e.k < 0.5 ? e.a : e.b) || e.a || e.b;
     if (!c || !['video', 'image', 'color', 'seq'].includes(c.kind)) continue;
     const m = c.media && A.store.medias.get(c.media), q = c.kind === 'seq' ? seqOf(A.p, c.seq) : null, size = m ? { w: m.w, h: m.h } : q, st = stateAt(c, f);

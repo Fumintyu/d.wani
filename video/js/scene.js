@@ -23,10 +23,17 @@ export function shownAt(t, f) {
   return live && !live.off ? { c: live, t } : null;
 }
 
-/** f コマ目に映るものを、奥から順に並べる */
+/** クリップ c が、別のトラックの形で切り抜かれるようになっていれば、その設定を並べる */
+export function mattesOf(s, c) {
+  const out = [];
+  for (const e of c.fx || []) { if (e.type !== 'matte' || e.on === false) continue; const t = s.tracks.find((x) => x.id === e.p.track); if (t?.type === 'v' && !t.off && !t.clips.includes(c)) out.push({ id: t.id, by: +e.p.by || 0, inv: !!e.p.inv }); }
+  return out;
+}
+/** f コマ目に映るものを、奥から順に並べる。切り抜く形に使っていて、それ自体は映さないものには matte の印がつく */
 export function sceneAt(s, f) {
   const out = [];
   for (const t of s.tracks) { if (t.type !== 'v' || t.off) continue; const e = shownAt(t, f); if (e) out.push(e); }
+  for (const e of out) for (const c of [e.c, e.a, e.b]) if (c) for (const m of mattesOf(s, c)) { const q = out.find((x) => x.t.id === m.id); if (q) q.matte = true; }
   return out;
 }
 /** f コマ目の字幕 */
@@ -39,6 +46,10 @@ export function sourceTime(c, s, f, dur = Infinity) {
   if (drop) { const q = drop.p?.fps || 8; u = Math.floor(u * q + 1e-6) / q; }
   return clamp(srcAt(c, u), 0, Math.max(0, dur));
 }
+/** コマとコマの間の絵を作るクリップか */
+export const tweened = (c) => c.kind === 'video' && !!c.tw && c.speed > 0 && !c.fx?.some((x) => x.type === 'ptime' && x.on !== false);
+/** gather が挙げた e の、素材 m の中での時刻（ファイルの時刻）。next は「その次のコマ」 */
+export const stampOf = (e, m) => m.stamp(sourceTime(e.c, e.seq, e.f, m.duration) + (e.next ? 1 / (m.fps || 30) : 0));
 
 // ---- 置き場所 --------------------------------------------------------------
 
@@ -82,6 +93,7 @@ export function gather(p, s, f, add, path = '') {
   const one = (c, at) => {
     if (c.kind === 'seq') { const q = seqOf(p, c.seq); if (q && path.length < 200) gather(p, q, innerFrame(c, s, at, q), add, `${path}${c.id}/`); return; }
     if (c.media) add({ c, key: path + c.id, seq: s, f: at });
+    if (tweened(c)) add({ c, key: `${path}${c.id}+`, seq: s, f: at, next: true });
   };
   for (const e of sceneAt(s, f)) if (e.c) one(e.c, f); else { if (e.a) one(e.a, f); if (e.b) one(e.b, f); }
 }

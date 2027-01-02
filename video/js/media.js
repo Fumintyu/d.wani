@@ -16,7 +16,7 @@ const THUMB_H = 90, FINE = 500; // 小さな絵の高さと、あとから作っ
 
 // コマの時刻はファイル内で丸められていることがある（33.33ms → 34ms など）。
 // ちょうどの時刻で探すと1つ前のコマを拾うため、ほんの少し先を見る。
-const NUDGE = 0.003;
+export const NUDGE = 0.003;
 
 export const mediaOk = () => typeof VideoDecoder !== 'undefined' && typeof VideoEncoder !== 'undefined';
 

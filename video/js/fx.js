@@ -130,6 +130,8 @@ export const FX = [
         vec3 r = c.rgb; int i = key.g >= key.r && key.g >= key.b ? 1 : key.b >= key.r ? 2 : 0; float top = i==1 ? max(r.r,r.b) : i==2 ? max(r.r,r.g) : max(r.g,r.b), ex = max(0., r[i]-top)*spill; r[i] -= ex; r += ex*.28; o = view==1 ? vec4(vec3(a),1.) : pre(vec4(r,a)); }`, { tex: l.t, m, key: p.key, sh: Math.max(-0.95, Math.min(0.95, p.shrink / (Math.abs(p.shrink) + 1.5))), spill: p.spill / 100, view: p.view }, d); g.free(m); return d; } },
   { id: 'lumakey', cat: 'キー合成', name: 'ルミナンスキー（明るさで消す）', en: 'luma key 輝度', p: [pick('mode', '消す部分', ['暗い部分', '明るい部分']), num('v', 'しきい値', 0, 100, 20, '%'), num('soft', 'なめらかさ', 0, 100, 15, '%')],
     glsl: 'vec4 fx(vec2 uv){ vec4 c = texture(tex,uv); float l = luma(un(c).rgb), k = smoothstep(p_v*.01-p_soft*.005, p_v*.01+p_soft*.005+.001, l); return c*(p_mode==0 ? k : 1.-k); }' },
+  // 画面の座標で切り抜くので、描くのは render.js（apart … 1枚の絵にかける計算ではないもの）
+  { id: 'matte', cat: 'キー合成', name: '別のトラックの形で切り抜く', en: 'track matte key トラックマットキー 文字の中に映像 型抜き クリッピングマスク', apart: true, p: [{ k: 'track', name: '形に使うトラック', type: 'track', def: '' }, pick('by', '見せる所', ['形のある所', '明るい所（白ほど見える）']), on('inv', '形をくり抜く（反対）')] },
 
   // 変形・ゆがみ
   { id: 'shake', cat: '変形・ゆがみ', name: '画面ゆれ', en: 'camera shake wiggle 手ぶれ 地震', anim: true, p: [num('amt', '強さ', 0, 200, 25), num('sp', '速さ', 0.5, 30, 8, '', 0.5), num('rot', '回転', 0, 20, 1.2, '°', 0.1), on('zoom', 'ふちが見えないように拡大', true)], pad: (p, x) => (x.solid ? 0 : p.amt),
@@ -232,7 +234,7 @@ export const FX = [
     glsl: 'vec4 fx(vec2 uv){ vec4 c = texture(tex,uv); vec2 s = res*box.zw, q = abs(inb(uv)-.5)*s; float a = s.x/s.y; float e = a < p_ratio ? q.y-s.x/p_ratio*.5 : q.x-s.y*p_ratio*.5; return mix(c, vec4(p_c,1.), clamp(e+.5,0.,1.)); }' },
   { id: 'grad', cat: 'その他', name: 'グラデーション重ね', en: 'ramp 4 color gradient', p: [col('c1', '色1', '#ff5f6d'), col('c2', '色2', '#2f6bff'), ang('a', '角度', 90), num('amt', '強さ', 0, 100, 60, '%'), pick('mode', '重ね方', ['通常', 'スクリーン', '乗算', 'オーバーレイ'])],
     glsl: 'vec4 fx(vec2 uv){ vec4 c = un(texture(tex,uv)); vec2 d = rot(p_a*PI/180.)*vec2(1.,0.), q = inb(uv)-.5; float k = clamp(dot(q,d)/(abs(d.x)+abs(d.y))+.5,0.,1.); vec3 g = mix(p_c1,p_c2,k), b = c.rgb, r = p_mode==0 ? g : p_mode==1 ? 1.-(1.-b)*(1.-g) : p_mode==2 ? b*g : mix(2.*b*g, 1.-2.*(1.-b)*(1.-g), step(.5,b)); return pre(vec4(mix(b,r,p_amt*.01),c.a)); }' },
-  { id: 'ptime', cat: 'その他', name: 'コマ落とし', en: 'posterize time ストップモーション', time: true, p: [num('fps', 'フレームレート', 1, 30, 8)] },
+  { id: 'ptime', cat: 'その他', name: 'コマ落とし', en: 'posterize time ストップモーション', apart: true, p: [num('fps', 'フレームレート', 1, 30, 8)] },
 ];
 
 /** 絵の範囲の外を透明にして読む */

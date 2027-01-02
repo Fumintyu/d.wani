@@ -540,7 +540,10 @@ export function copyClips(s, ids) {
   if (!hits.length) return null;
   const f0 = Math.min(...hits.map((x) => x.c.f)), low = {};
   for (const { t } of hits) { const i = tracksOf(s, t.type).indexOf(t); low[t.type] = Math.min(low[t.type] ?? Infinity, i); }
-  return { fps: s.fps, list: hits.map(({ c, t }) => ({ type: t.type, i: tracksOf(s, t.type).indexOf(t) - low[t.type], c: { ...copyOf(c), f: c.f - f0 } })) };
+  // 切り抜く形のクリップも一緒に写したときは、貼った先でも組になるように、何段上だったかを覚えておく
+  const shapes = {};
+  for (const { c } of hits) for (const e of c.fx || []) { const j = e.type === 'matte' ? tracksOf(s, 'v').findIndex((t) => t.id === e.p.track) : -1; if (j >= 0) shapes[e.p.track] = j - low.v; }
+  return { fps: s.fps, shapes, list: hits.map(({ c, t }) => ({ type: t.type, i: tracksOf(s, t.type).indexOf(t) - low[t.type], c: { ...copyOf(c), f: c.f - f0 } })) };
 }
 /** 貼りつける。組とグループの番号は振り直す */
 export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
@@ -549,12 +552,13 @@ export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
   const list = clip.list.map(({ type, i, c }) => {
     const o = { ...copyOf(c), id: uid(), link: fresh(c.link), grp: fresh(c.grp), f: f + Math.round(c.f * k), n: Math.max(1, Math.round(c.n * k)) };
     if (k !== 1) scaleKeys(o, k, 0);
-    return { c: o, type, i: Math.max(0, base[type]) + i };
+    return { c: o, type, i: Math.max(0, base[type]) + i, row: i };
   });
   for (const x of list) {
     x.t = ensureTrack(s, x.type, x.i);
     if (x.t.lock || (avoid && !free(x.t, x.c.f, endOf(x.c)))) x.t = freeTrack(s, x.type, x.c.f, endOf(x.c), x.i);
   }
+  for (const { c } of list) for (const e of c.fx || []) { const up = e.type === 'matte' && list.find((x) => x.type === 'v' && x.row === clip.shapes?.[e.p.track]); if (up) e.p.track = up.t.id; }
   return place(s, list, mode);
 }
 
@@ -626,12 +630,13 @@ export function nest(p, s, ids, name) {
   const hits = ids.map((id) => find(s, id)).filter((x) => x && !x.t.lock && x.t.type !== 'c');
   if (!hits.length) return null;
   const f0 = Math.min(...hits.map((x) => x.c.f)), f1 = Math.max(...hits.map((x) => endOf(x.c)));
-  const inner = createSeq({ name, w: s.w, h: s.h, fps: s.fps, v: 0, a: 0 }), where = {};
+  const inner = createSeq({ name, w: s.w, h: s.h, fps: s.fps, v: 0, a: 0 }), where = {}, moved = new Map();
   for (const type of ['v', 'a']) {
     const used = tracksOf(s, type).filter((t) => hits.some((x) => x.t === t));
-    used.forEach((t, i) => { ensureTrack(inner, type, i).clips.push(...hits.filter((x) => x.t === t).map(({ c }) => ({ ...copyOf(c), f: c.f - f0 }))); });
+    used.forEach((t, i) => { const q = ensureTrack(inner, type, i); moved.set(t.id, q.id); q.clips.push(...hits.filter((x) => x.t === t).map(({ c }) => ({ ...copyOf(c), f: c.f - f0 }))); });
     where[type] = used[0];
   }
+  for (const c of allClips(inner)) for (const e of c.fx || []) if (e.type === 'matte' && moved.has(e.p.track)) e.p.track = moved.get(e.p.track);
   if (!tracksOf(inner, 'v').length) addTrack(inner, 'v');
   resort(inner);
   p.seqs.push(inner);

@@ -4,7 +4,7 @@ import { AFX, AFX_PRESETS } from './dsp.js';
 import { FX } from './fx.js';
 import { LOOKS } from './grade.js';
 import { showKey, combos } from './keys.js';
-import { isVisual, SIZES } from './model.js';
+import { isVisual, SIZES, TWEENS } from './model.js';
 import { timeField } from './monitor.js';
 import * as O from './ops.js';
 import { normalize } from './mixer.js';
@@ -118,17 +118,18 @@ export function speedDialog(A) {
   const list = A.store.clips.filter((c) => ['video', 'audio', 'seq'].includes(c.kind)), c = list.find((x) => x.kind !== 'audio') || list[0];
   if (!c) { toast('速さを変えたい動画か音声を選んでください。'); return; }
   const all = O.withLinked(A.s, list.map((x) => x.id)), snd = all.map((id) => O.find(A.s, id).c).filter((x) => x.kind === 'audio'), one = new Set(list.map((x) => x.link || x.id)).size === 1, span = c.n * c.speed;
-  let v = c.speed, rev = c.rev, rip = prefs.speedRip ?? true, pitch = snd[0]?.pitch ?? true;
+  let v = c.speed, rev = c.rev, rip = prefs.speedRip ?? true, pitch = snd[0]?.pitch ?? true, tw = c.tw || '';
   const body = h('div', null,
     row('速さ', slider({ label: '速さ', min: 0.1, max: 10, step: 0.01, log: true, zero: 1, reset: 1, get: () => v, set: (x) => { v = Math.abs(x - 1) < 0.03 ? 1 : x; sync(); } }), numField({ label: '速さ', get: () => v * 100, set: (x) => { v = x / 100; sync(); }, min: O.MIN_SPEED * 100, max: O.MAX_SPEED * 100, step: 0.1, unit: '%' })),
     h('div', { class: 'chips' }, [0.25, 0.5, 0.75, 1, 1.5, 2, 4, 8].map((x) => btn(null, `${x}倍`, () => { v = x; sync(); }, { class: 'tiny' }))),
     one && row('長さ', timeField({ label: '長さ', cls: 'box', fps: () => A.s.fps, get: () => Math.max(1, Math.round(span / v)), set: (f) => { v = clamp(span / Math.max(1, f), O.MIN_SPEED, O.MAX_SPEED); sync(); } })),
     row('逆再生', check({ label: '逆再生', get: () => rev, set: (x) => { rev = x; } })),
     snd.length > 0 && row('声の高さを保つ', check({ label: '声の高さを保つ', get: () => pitch, set: (x) => { pitch = x; } })),
+    list.some((x) => x.kind === 'video') && row('コマのつなぎ方', select({ label: 'コマのつなぎ方', items: TWEENS, get: () => tw, set: (x) => { tw = x; } })),
     row('後ろのクリップも動かす', check({ label: '後ろのクリップも動かす', get: () => rip, set: (x) => { rip = x; } })),
     c.ramp && h('p', { class: 'note' }, '速度カーブがついています。ここで変えると、カーブの形を保ったまま全体の速さが変わります。'));
   const sync = () => syncAll(body);
-  sheet('速さと向き', body, '決定', () => { A.store.pref('speedRip', rip); A.edit('速さ', (q) => { O.setSpeed(q, A.store.env, list.map((x) => x.id), { speed: v, rev, ripple: rip }); for (const x of snd) { const y = O.find(q, x.id)?.c; if (y) y.pitch = pitch; } }); });
+  sheet('速さと向き', body, '決定', () => { A.store.pref('speedRip', rip); A.edit('速さ', (q) => { O.setSpeed(q, A.store.env, list.map((x) => x.id), { speed: v, rev, ripple: rip }); for (const x of snd) { const y = O.find(q, x.id)?.c; if (y) y.pitch = pitch; } for (const x of list) { const y = O.find(q, x.id)?.c; if (y?.kind === 'video') y.tw = tw; } }); });
 }
 
 // ---- 音の大きさ ------------------------------------------------------------

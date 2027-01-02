@@ -8,7 +8,7 @@ import { fontOf, FONTS, loadFont, localFonts, ownFonts } from './fonts.js';
 import { FX, FX_CATS, fxDefaults, fxOf } from './fx.js';
 import { icon } from './icons.js';
 import { Lane } from './lane.js';
-import { isVisual, lengthOf, seqOf, SHAPE, SIZES, srcAt } from './model.js';
+import { isVisual, lengthOf, seqOf, SHAPE, SIZES, srcAt, TWEENS } from './model.js';
 import { ENTER, LOOPS } from './motion.js';
 import * as O from './ops.js';
 import { CAP_STYLES, LABELS, TEXT_STYLES } from './presets.js';
@@ -112,6 +112,7 @@ export class Rows {
     if (x.type === 'pt') { const at = (i) => numField({ label: `${x.name} ${'XY'[i]}`, get: () => (this.get(path) ?? x.def)[i], set: (v) => { const q = [...(this.get(path) ?? x.def)]; q[i] = v; this.set(path, q, x.name); }, done: this.done, step: 0.1, speed: 0.2, unit: '%' }); return this.line(x.name, [h('small', { class: 'ax' }, 'X'), at(0), h('small', { class: 'ax' }, 'Y'), at(1)], { paths: [path], def: x.def, cls: 'two', graph: false }); }
     if (x.type === 'lut') return this.line(x.name, [select({ label: x.name, items: () => [['', '選んでいません'], ...this.A.p.luts.map((l) => [l.id, l.name])], get: () => this.get(path), set: (v) => this.set(path, v, x.name) }), iconBtn('plus', 'LUTファイル（.cube）を読み込む', () => this.A.emit('lutfile', (id) => this.set(path, id, x.name)), { class: 'mini' })], { cls: 'wide' });
     if (x.type === 'eq') return this.add(eqEditor(this, path));
+    if (x.type === 'track') return this.line(x.name, select({ label: x.name, items: () => { const { A, c } = this, own = A.s.tracks.find((t) => t.clips.includes(c)), name = (t) => { const q = t.clips.find((y) => y.f < c.f + c.n && c.f < y.f + y.n); return t.name + (q ? `（${(q.name || KIND_NAME[q.kind]).slice(0, 10)}）` : ''); }, now = this.get(path), l = O.tracksOf(A.s, 'v').filter((t) => t !== own).reverse().map((t) => [t.id, name(t)]); return [...(l.some(([id]) => id === now) ? [] : [[now, now ? '（前のトラックはもうありません）' : '選んでいません']]), ...l]; }, get: () => this.get(path), set: (v) => this.set(path, v, x.name), done: this.done }), { cls: 'wide' });
     return null;
   }
 }
@@ -247,6 +248,9 @@ export const SECTIONS = {
       R.num('op', '不透明度', { min: 0, max: 100, step: 0.1, unit: '%', def: 100 });
       R.pick('blend', '描画モード', BLENDS, { def: 'normal' });
       masks(R, c.masks, 'masks', null);
+      const cut = btn('matte', '', () => R.A.run('matte'), { class: 'tiny' }), word = cut.querySelector('span:last-child') || cut;
+      cut.sync = () => { const t = R.A.matted.length ? '形での切り抜きをやめる' : ['text', 'shape'].includes(R.c.kind) ? 'この形で、下の映像を切り抜く' : '上の文字や図形の形で切り抜く'; if (word.textContent !== t) word.textContent = t; };
+      R.buttons(cut); R.items.push(cut);
     }, { icon: 'blend' });
   },
   color(R) { // 単色
@@ -301,6 +305,7 @@ export const SECTIONS = {
       R.line('逆再生', check({ label: '逆再生', get: () => R.c.rev, set: (v) => A.setSpeed({ rev: v }, v ? '逆再生' : '逆再生をやめる') }));
       const sound = c.kind === 'audio' ? c : A.s.tracks.flatMap((t) => t.clips).find((x) => x.kind === 'audio' && c.link && x.link === c.link);
       if (sound) R.line('声の高さを保つ', check({ label: '声の高さを保つ', get: () => O.find(A.s, sound.id)?.c.pitch, set: (v) => A.tweak('声の高さを保つ', (q) => { q.pitch = v; }, { ids: [sound.id] }) }));
+      if (c.kind === 'video') R.line('コマのつなぎ方', select({ label: 'コマのつなぎ方', items: TWEENS, get: () => R.c.tw || '', set: (v) => A.tweak('コマのつなぎ方', (q) => { q.tw = v; }, { ids: same(A, R.c).filter((id) => O.find(A.s, id).c.kind === 'video') }) }), { cls: 'wide', tip: 'ゆっくりにしたとき、もとの動画に足りないコマをどうするかを選べます。「間の絵を作る」は動きを調べて途中の絵を作るので、なめらかになります。書き出しには時間がかかります。' });
       R.sec('ramp', '速度カーブ（途中で速さを変える）', () => R.add(rampEditor(R)), {});
     }, { icon: 'speed' });
   },
@@ -403,7 +408,7 @@ export function effects(R, kind, list, { title, of, add }) {
         else for (const x of def.p) R.param(x, `${path}.p.${x.k}`);
         if (def.made) { if (!e.d) R.note('まだカメラの動きを調べていません。', 'dim'); R.buttons(btn(def.made, e.d ? '調べ直す' : '調べる', () => A.emit('auto', def.made, { ids: [R.id] }), { class: 'tiny' })); }
         if (pts) R.buttons(btn('target', '画面の上で位置を決める', () => A.pm.setMode(A.pm.mode?.fx === e.id && !A.pm.mode.mask ? null : { id: R.id, fx: e.id }), { class: 'tiny' }));
-        if (kind === 'fx') masks(R, e.mask, `${path}.mask`, e.id);
+        if (kind === 'fx' && !def.apart) masks(R, e.mask, `${path}.mask`, e.id);
         if (['comp', 'limit', 'gate', 'level'].includes(e.type)) { const m = h('div', { class: 'grbar' }, h('small', null, 'おさえている量'), h('i', null)); m.sync = () => {}; m.dataset.gr = e.id; R.add(m, null); }
       }, { toggle: check({ label: `${def.name}を使う`, get: () => getAt(R.c || {}, path + '.on') !== false, set: (v) => R.tweak(v ? `${def.name}を使う` : `${def.name}を止める`, (q) => setAt(q, path + '.on', v)) }), right: [more, iconBtn('trash', `${def.name}を消す`, () => R.dropFx(e.id, kind), { class: 'mini' })] });
       el.firstChild.prepend(grip);

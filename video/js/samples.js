@@ -95,6 +95,7 @@ export class Samples {
       if (id === 'outline' || id === 'shadow') c.fx.unshift({ id: 'y', type: 'round', on: true, p: { r: 30 } });
       if (small) s.bg = '#8a948f';
       if (id === 'chroma') { O.addTrack(s, 'v').clips.push(c); t.clips.push(pic('night', { n: 300 })); } else t.clips.push(c);
+      if (id === 'matte') { const up = O.addTrack(s, 'v'), tx = { ...TEXT, s: 'ワニ', size: 64, wrap: 200 }; loadFont(tx); up.clips.push(newClip('text', { t: tx, n: 300 })); c.fx[0].p.track = up.id; s.bg = '#f4f1e6'; }
       return [s, k === undefined ? (id === 'strobe' ? 0 : 22) : Math.round(k * 48)];
     }
     if (kind === 'trans') { t.clips.push(pic('day', { n: 30 }), pic('night', { f: 30, n: 30, ti: { type: id, n: 30, al: 0.5, p: transDefaults(id) } })); return [s, Math.round(15 + (k ?? 0.5) * 29)]; }

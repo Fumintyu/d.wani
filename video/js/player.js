@@ -2,10 +2,10 @@
 // 再生の時計には音の時計を使い、映像を音に合わせる。
 
 import { Mixer, RATE } from './audio.js';
-import { Shelf, supply } from './media.js';
+import { NUDGE, Shelf, supply } from './media.js';
 import { lengthOf } from './model.js';
 import { Renderer } from './render.js';
-import { gather, needed, sourceTime } from './scene.js';
+import { gather, needed, sourceTime, stampOf } from './scene.js';
 import { exact } from './time.js';
 import { clamp, Emitter, makeCanvas, rafOnce, sleep } from './util.js';
 
@@ -40,7 +40,7 @@ class Stream {
     this.it = supply(m, side, this.#stamps(i), { pool: 7, hold: 14e6 });
     this.#pump();
   }
-  stampAt(i) { const e = this.plan.need(i).get(this.key); return e ? this.m.stamp(sourceTime(e.c, e.seq, e.f, this.m.duration)) : null; }
+  stampAt(i) { const e = this.plan.need(i).get(this.key); return e ? stampOf(e, this.m) : null; }
   *#stamps(i) {
     for (; ; i++) {
       if (this.now > i + 12) i = this.now + 3; // 読み込みが追いつかないときは、途中を飛ばす
@@ -58,7 +58,7 @@ class Stream {
         const got = await this.it.next();
         if (got.done) { this.over = true; break; }
         const at = this.#idx.shift();
-        if (got.value && at) this.#q.push({ ...at, canvas: got.value.canvas });
+        if (got.value && at) this.#q.push({ ...at, canvas: got.value.canvas, ts: got.value.timestamp });
         this.#ready();
       }
     } catch (e) {
@@ -166,7 +166,8 @@ export class Player extends Emitter {
     if (real) this.#feed(run, sound, first, c0);
     // イヤホンなどで音が遅れて聞こえる分、映像も遅らせる
     const lag = clamp(ac.outputLatency || ac.baseLatency || 0, 0, 0.3), per = (Math.abs(rate) * this.fps) / step;
-    let last = -1, now = -1, moved = performance.now();
+    let last = -1, now = -1, moved = performance.now(), late = 0;
+    this.renderer.lite = false;
     const tick = () => {
       if (run !== this.#run) return;
       const was = now;
@@ -177,6 +178,9 @@ export class Player extends Emitter {
       requestAnimationFrame(tick);
       this.heard = now - lag;
       if (i === last) return;
+      // 描くのが追いつかない機械では、コマの間の絵を軽い作り方にする（書き出しは変わらない）
+      late += ((i - last) * step > 2.5 && last >= 0 ? 0.1 : 0) - late * 0.1;
+      if (late > 0.6) this.renderer.lite = true;
       last = i;
       this.#i = i;
       this.frame = x.f;
@@ -220,7 +224,7 @@ export class Player extends Emitter {
     for (const [key, x] of this.#streams) {
       // 最後のコマを残しておき、止めた瞬間にちらつかないようにする
       const cur = x.close(), st = this.#stillOf(key.replace(/#\d+$/, ''), x.m);
-      if (cur) Object.assign(st, { canvas: cur.canvas, have: null, want: null, near: Infinity, n: st.n + 1 });
+      if (cur) Object.assign(st, { canvas: cur.canvas, ts: cur.ts, have: null, want: null, near: Infinity, n: st.n + 1 });
     }
     this.#streams.clear();
   }
@@ -412,16 +416,16 @@ export class Player extends Emitter {
     const { c, key, seq, f } = q, m = this.src.media(c.media);
     if (!m) return null;
     if (m.kind === 'image') { const img = this.#photo(m, this.#side(q, m)); return img && { img, key: `${m.id}:${img.width}`, w: m.w, h: m.h, alpha: true, still: true }; }
-    const v = this.#view(m), t = sourceTime(c, seq, f, m.duration), out = (img, id) => img && { img, key: id, w: m.w, h: m.h, alpha: m.alpha };
+    const v = this.#view(m), t = sourceTime(c, seq, f, m.duration), want = stampOf(q, v), out = (img, id, at, w = want) => img && { img, key: id, w: m.w, h: m.h, alpha: m.alpha, ...(at !== undefined && { at, want: w - NUDGE }) };
     if (this.playing) {
       const got = this.#streams.get(`${key}#${lap}`)?.at(this.#i);
-      if (got) return out(got.canvas, `s${this.#run}:${got.i}:${got.t}`);
+      if (got) return out(got.canvas, `s${this.#run}:${got.i}:${got.t}`, got.ts, got.t);
       const st = this.#stills.get(key);
       if (st?.canvas) return out(st.canvas, `p${st.n}`);
     } else {
-      const st = this.#still(key, v, t, this.#side(q, v)), far = st.near !== Infinity && Math.abs((st.have?.stamp ?? -Infinity) - v.stamp(t)) > 0.8;
+      const st = this.#still(key, v, want, this.#side(q, v)), far = st.near !== Infinity && Math.abs((st.have?.stamp ?? -Infinity) - want) > 0.8;
       // 大きく飛んだ直後は、ぼやけていても近い場面の小さな絵を先に見せる
-      if (st.canvas && !(far && m.thumbs.length)) return out(st.canvas, `p${st.n}`);
+      if (st.canvas && !(far && m.thumbs.length)) return out(st.canvas, `p${st.n}`, st.have?.stamp === want ? st.ts : undefined);
     }
     const th = m.thumbAt(t);
     return out(th, `t${m.thumbs.findIndex((x) => x.canvas === th)}`);
@@ -437,8 +441,8 @@ export class Player extends Emitter {
     if (this.#stills.size > 16) { const [old] = [...this.#stills].sort((a, b) => a[1].used - b[1].used)[0]; this.#stills.get(old).dead = true; this.#stills.delete(old); }
     return x;
   }
-  #still(key, m, t, side) {
-    const x = this.#stillOf(key, m), stamp = m.stamp(t);
+  #still(key, m, stamp, side) {
+    const x = this.#stillOf(key, m);
     if (!x.want || x.want.stamp !== stamp || side > x.want.side * 1.15) { x.want = { stamp, side }; this.#fetch(x); }
     return x;
   }
@@ -448,7 +452,7 @@ export class Player extends Emitter {
     while (!x.dead && x.have !== x.want) {
       const { want } = x;
       if (!x.sink || x.side !== want.side) { x.side = want.side; x.sink = x.m.frames(want.side, 2); }
-      try { const got = await x.sink.getCanvas(want.stamp); if (got) { x.canvas = got.canvas; x.n++; } } catch (e) { if (!x.m.gone) console.warn('コマを読み込めませんでした', x.m.name, e); }
+      try { const got = await x.sink.getCanvas(want.stamp); if (got) { x.canvas = got.canvas; x.ts = got.timestamp; x.n++; } } catch (e) { if (!x.m.gone) console.warn('コマを読み込めませんでした', x.m.name, e); }
       x.have = want;
       x.near = 0;
       this.redraw();

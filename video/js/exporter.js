@@ -4,10 +4,10 @@ import * as MB from '../vendor/mediabunny.min.mjs';
 import { measure, Mixer, RATE } from './audio.js';
 import { whenFontsReady } from './fonts.js';
 import { encodeGif } from './gif.js';
-import { free, supply } from './media.js';
+import { NUDGE, free, supply } from './media.js';
 import { lengthOf } from './model.js';
 import { Renderer } from './render.js';
-import { gather, needed, sourceTime } from './scene.js';
+import { gather, needed, stampOf } from './scene.js';
 import { exact } from './time.js';
 import { clamp, makeCanvas, sleep, uid, yieldToUI } from './util.js';
 
@@ -98,9 +98,8 @@ class Painter {
     return m;
   }
   #side(e, m) { return needed(e.seq, e.c, m, (this.w / this.s.w) * (e.seq === this.s ? 1 : this.s.w / e.seq.w)); }
-  #stamp(e, m) { return m.stamp(sourceTime(e.c, e.seq, e.f, m.duration)); }
   /** i 番目のコマから見え続けるあいだの、素材側の時刻 */
-  *#stamps(key, m, i) { for (; i < this.total; i++) { const e = this.need(i).get(key); if (!e) return; yield this.#stamp(e, m); } }
+  *#stamps(key, m, i) { for (; i < this.total; i++) { const e = this.need(i).get(key); if (!e) return; yield stampOf(e, m); } }
   #open(key, e, i) {
     const m = this.media(e.c.media);
     if (!m || this.#readers.has(key)) return;
@@ -118,8 +117,8 @@ class Painter {
       if (m?.kind === 'image') { const x = this.#photos.get(m), img = await x.job; if (x.was) { x.was.then(free, () => {}); x.was = null; } this.#now.set(key, { img, key: `${m.id}:${img.width}`, w: m.w, h: m.h, alpha: true, still: true }); return; }
       if (!r) return;
       const got = await r.it.next();
-      if (got.value) { r.canvas = got.value.canvas; r.n++; }
-      if (r.canvas) this.#now.set(key, { img: r.canvas, key: `${key}:${r.n}`, w: m.w, h: m.h, alpha: m.alpha });
+      if (got.value) { r.canvas = got.value.canvas; r.at = got.value.timestamp; r.n++; }
+      if (r.canvas) this.#now.set(key, { img: r.canvas, key: `${key}:${r.n}`, w: m.w, h: m.h, alpha: m.alpha, at: r.at, want: stampOf(e, m) - NUDGE });
     }));
     for (const [key, r] of this.#readers) if (!now.has(key) && !later.has(key) && r.i <= i) { r.it.return(); this.#readers.delete(key); }
     if (i % 30 === 0) { const used = new Set([...now.values(), ...later.values()].map((e) => this.media(e.c.media))); for (const [m, x] of this.#photos) if (!used.has(m)) { x.job.then(free, () => {}); this.#photos.delete(m); } }
