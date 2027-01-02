@@ -110,7 +110,7 @@ export function makeCmds(A) {
     ['prev', '1コマ戻る', 'Left', () => mon().step(-1), { repeat: true }], ['next', '1コマ進む', 'Right', () => mon().step(1), { repeat: true }],
     ['prev5', '5コマ戻る', 'Shift+Left', () => mon().step(-5), { repeat: true }], ['next5', '5コマ進む', 'Shift+Right', () => mon().step(5), { repeat: true }],
     ['prevE', '前の切れ目へ', 'Up', () => mon().jump(-1), { icon: 'prevE', repeat: true }], ['nextE', '次の切れ目へ', 'Down', () => mon().jump(1), { icon: 'nextE', repeat: true }],
-    ['top', '最初へ', 'Home', () => mon().seek(0)], ['end', '最後へ', 'End', () => mon().seek(Infinity)],
+    ['top', '最初へ', 'Home', () => mon().seek(0)], ['end', '最後へ', 'End', () => mon().seek(mon().len)],
     ['loop', 'くり返し再生', 'Ctrl+Shift+L', () => { pref('loop'); player.loop = prefs.loop; }, { icon: 'loop', check: () => prefs.loop }],
     ['insert', '素材を差しこむ', ',', () => A.emit('insert', 'insert'), { icon: 'insert' }], ['overwrite', '素材を上書きで置く', '.', () => A.emit('insert', 'over'), { icon: 'overwrite' }],
   ]);

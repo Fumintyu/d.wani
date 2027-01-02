@@ -62,7 +62,7 @@ export class Monitor {
   shuttle(d) { this.A.stopOthers?.(this); this.player.shuttle(d); }
   pause() { this.player.pause(); }
   step(d) { const f = this.f + d; this.player.seek(f); if (prefs.scrub && Math.abs(d) < 6) this.player.scrub(this.f); }
-  seek(f) { this.player.seek(Math.min(f, this.len)); }
+  seek(f) { this.player.seek(f); }
   jump(d) { const { s } = this.player.src, l = [0, s.in, s.out, this.len].filter((x) => x !== null).sort((a, b) => a - b), to = d > 0 ? l.find((x) => x > this.f) : l.findLast((x) => x < this.f); if (to !== undefined) this.seek(to); }
   goMark(side) { const v = this.seq?.[side]; if (v !== null && v !== undefined) this.seek(side === 'out' ? Math.max(0, v - 1) : v); }
   playRange() { const { s } = this.player.src, a = s.in ?? 0, b = s.out ?? this.len; if (b > a) { this.A.stopOthers?.(this); this.player.preview(a, b, this.f); } }

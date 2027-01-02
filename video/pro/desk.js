@@ -80,6 +80,7 @@ function menuBar(A) {
 
 export class Desk {
   constructor(A, panels = []) {
+    A.player.beyond = true;
     this.A = A;
     A.menu = (kind, e, data) => contextMenu(A, kind, e, data);
     A.pm = new Program(A);

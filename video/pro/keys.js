@@ -16,6 +16,8 @@ export function combos(e) {
   if (key.length === 1) key = key.toUpperCase();
   const sign = key.length === 1 && !/[A-Z0-9]/.test(key), out = [head + (e.shiftKey ? 'Shift+' : '') + key];
   if (sign && e.shiftKey) out.push(head + key); // 「=」「+」のように、Shiftを押さないと打てない配列もある
+  const at = CODES[code];
+  if (e.shiftKey && at && at !== key && key.length === 1) out.push(head + 'Shift+' + at); // Shift を押すと別の記号になるキーは、キーの位置でも見る
   return out;
 }
 const SHOW = { Ctrl: '⌘', Shift: '⇧', Alt: '⌥', Delete: '⌦', Backspace: '⌫' }, WORDS = { Left: '←', Right: '→', Up: '↑', Down: '↓', Space: 'スペース' };
@@ -38,6 +40,7 @@ export class Keys {
     if (this.capture) { this.capture(e); return; }
     const el = e.target, typing = el.closest?.('textarea, [contenteditable="true"], select, input:not([type=range]):not([type=checkbox]):not([type=color]):not([type=button])'), open = document.querySelector('dialog[open]');
     const list = combos(e), hit = list.map((k) => this.#map.get(k)).find(Boolean);
+    if (document.querySelector('.menu') || (list[0] === 'Esc' && document.querySelector('.pop'))) return; // 開いている一覧や小さな窓が先
     if (!hit || open || (typing && !(hit.always && /^(Ctrl|F\d)/.test(list[0])))) return;
     if (!prefs.keysOn && !/^(Ctrl|Alt|F\d|Space|Delete|Backspace|Left|Right|Up|Down|Home|End|Esc)/.test(list[0])) return;
     if (el.matches?.('input[type=range]') && /^(Left|Right|Up|Down|Home|End)$/.test(list[0])) return;

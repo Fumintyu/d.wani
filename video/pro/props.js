@@ -172,6 +172,7 @@ function rampEditor(R) {
   const list = () => { const { c } = R, q = span(); return c.ramp?.length ? [...c.ramp].sort((a, b) => a.s - b.s) : [{ s: q[0], v: c.speed }, { s: q[1], v: c.speed }]; };
   let hold = null, frozen = null;
   const draw = rafOnce(() => {
+    if (!R.c) return; // 選んでいたクリップが、描く前になくなった
     const d = devicePixelRatio || 1, g = cv.getContext('2d'), q = frozen || span(), l = hold || list();
     if (!W()) return;
     cv.width = W() * d; cv.height = H() * d; g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W(), H()); g.font = '9.5px system-ui'; g.fillStyle = '#7d8782';

@@ -161,7 +161,8 @@ export class App extends Emitter {
     this.store.select(ids, { link: false });
     this.player.seek(Math.max(...ids.map((id) => O.endOf(O.find(this.s, id).c))));
   }
-  duplicate() { if (!this.sel.size) return; const c = O.copyClips(this.s, [...this.sel]), at = Math.max(...this.store.clips.map(O.endOf)); let ids; this.edit('複製', (q) => { const tv = this.store.clips.find(isVisual), keep = { tv: q.tv, ta: q.ta }, low = (type) => { const l = O.tracksOf(q, type), i = Math.min(...this.store.clips.filter((x) => typeOf(x.kind) === type).map((x) => l.indexOf(O.find(q, x.id).t))); return l[i]?.id; }; if (tv) q.tv = low('v') || q.tv; q.ta = low('a') || q.ta; ids = O.paste(q, c, at, { avoid: true }); Object.assign(q, keep); }); this.store.select(ids, { link: false }); }
+  /** すぐ後ろに写しを置く。ふさがっていれば、上の空いたトラックに */
+  duplicate() { if (!this.sel.size) return; const at = Math.max(...this.store.clips.map(O.endOf)); let ids; this.edit('複製', (q) => { ids = O.duplicate(q, [...this.sel], at, { avoid: true }); }); this.store.select(ids, { link: false }); }
   pasteAttrs(which) { const src = this.store.attrs; if (!src) { toast('先に、もとにするクリップを写して（コピーして）ください。'); return; } this.edit('属性を貼りつけ', (q) => { O.pasteAttrs(q, src, [...this.sel], which); }); }
 
   // ---- 置く ----

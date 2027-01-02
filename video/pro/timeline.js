@@ -638,12 +638,11 @@ export class Timeline {
       return;
     }
     if (d.mode === 'move') {
-      const ids = d.solo ? [q.c.id] : [...A.sel], clips = ids.map((id) => O.find(s, id)?.c).filter(Boolean), g = (d.g = store.begin('移動')), pts = clips.flatMap((c) => [c.f, O.endOf(c)]), row0 = this.rows.findIndex((r) => r.t.id === q.t.id);
-      if (d.solo) store.select(ids, { link: false });
+      const ids = [...A.sel], clips = ids.map((id) => O.find(s, id)?.c).filter(Boolean), g = (d.g = store.begin('移動')), pts = clips.flatMap((c) => [c.f, O.endOf(c)]), row0 = this.rows.findIndex((r) => r.t.id === q.t.id);
       let list = this.#snaps(new Set(ids));
       const all = this.#snaps();
       live((e) => {
-        const raw = Math.round(at(e) - f0), copy = d.mods.alt && !d.solo, df = raw + this.#snap(pts.map((p) => p + raw), copy ? all : list, false), y = this.pos(e)[1] + this.y;
+        const raw = Math.round(at(e) - f0), copy = d.mods.alt, df = raw + this.#snap(pts.map((p) => p + raw), copy ? all : list, false), y = this.pos(e)[1] + this.y;
         // 何段動いたか。いちばん上・下より外なら、新しいトラックに置く
         const same = this.rows.filter((r) => r.t.type === q.t.type), i0 = same.findIndex((r) => r.t.id === q.t.id);
         let i = same.findIndex((r) => y >= r.y && y < r.y + r.h);
@@ -652,10 +651,7 @@ export class Timeline {
         if (prefs.magnet && q.t === O.tracksOf(s, 'v')[0] && !dt && !copy) { g.apply((z) => O.reorder(z, ids, Math.max(0, q.c.f + raw))); return `並べ替え`; }
         const r = g.apply((z) => {
           if (!copy) return O.move(z, ids, df, dt, { grab: q.c.id, mode, ripple: mode === 'insert' });
-          const c = O.copyClips(z, ids), f = Math.max(0, Math.min(...clips.map((x) => x.f)) + df), keep = { tv: z.tv, ta: z.ta }, low = (type) => { const l = O.tracksOf(z, type), js = clips.filter((x) => typeOf(x.kind) === type).map((x) => l.indexOf(O.find(z, x.id).t)); return js.length ? Math.max(0, Math.min(...js) + (type === q.t.type ? dt : 0)) : null; };
-          for (const [type, key] of [['v', 'tv'], ['a', 'ta']]) { const j = low(type); if (j !== null) z[key] = O.ensureTrack(z, type, j).id; }
-          d.made = O.paste(z, c, f, { mode: d.mods.ctrl ? 'insert' : 'over' });
-          Object.assign(z, keep);
+          d.made = O.duplicate(z, ids, Math.max(0, Math.min(...clips.map((x) => x.f)) + df), { mode: d.mods.ctrl ? 'insert' : 'over', [q.t.type === 'a' ? 'da' : 'dv']: q.t.type === 'c' ? 0 : dt });
           return { df, dt };
         });
         if (r?.blocked) return 'ロックされたトラックには置けません';

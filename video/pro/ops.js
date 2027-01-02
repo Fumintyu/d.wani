@@ -558,6 +558,16 @@ export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
   return place(s, list, mode);
 }
 
+/** 同じトラック（dv・da 段ずらした所）の f コマ目に、写しを置く。avoid なら、ふさがっているときは空いたトラックへ */
+export function duplicate(s, ids, f, { mode = 'over', avoid = false, dv = 0, da = 0 } = {}) {
+  const c = copyClips(s, ids), keep = { tv: s.tv, ta: s.ta };
+  if (!c) return [];
+  for (const [type, key, d] of [['v', 'tv', dv], ['a', 'ta', da]]) { const l = tracksOf(s, type), js = ids.map((id) => find(s, id)).filter((x) => x?.t.type === type).map((x) => l.indexOf(x.t)); if (js.length) s[key] = ensureTrack(s, type, Math.max(0, Math.min(...js) + d)).id; }
+  const made = paste(s, c, f, { mode, avoid });
+  Object.assign(s, keep);
+  return made;
+}
+
 export const ATTRS = {
   motion: { name: 'モーション（位置・大きさ・回転）', keys: ['fit', 'back', 'x', 'y', 'uni', 'sx', 'sy', 'rot', 'ax', 'ay', 'flipH', 'flipV', 'crop'] },
   opacity: { name: '不透明度・合成・マスク', keys: ['op', 'blend', 'masks'] },

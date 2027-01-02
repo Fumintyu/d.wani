@@ -95,6 +95,8 @@ export class Player extends Emitter {
   }
 
   get length() { return this.src.s ? lengthOf(this.src.s) : 0; }
+  /** 再生位置を動かせるいちばん後ろ。beyond なら、終わりより後ろの空いた所にも置ける */
+  get last() { return this.beyond && this.length ? Math.round(this.fps * 86400) : Math.max(0, this.length); }
   get shown() { return this.#peek ?? this.frame; }
   get fps() { return exact(this.src.s?.fps || 30); }
 
@@ -103,7 +105,7 @@ export class Player extends Emitter {
     this.pause();
     this.#clearStills();
     this.#peek = null;
-    this.frame = clamp(frame, 0, Math.max(0, this.length));
+    this.frame = clamp(frame, 0, this.last);
     this.emit('time');
     this.redraw();
   }
@@ -118,7 +120,7 @@ export class Player extends Emitter {
 
   seek(f) {
     if (this.playing) this.pause();
-    f = clamp(Math.round(f), 0, Math.max(0, this.length));
+    f = clamp(Math.round(f), 0, this.last);
     if (f === this.frame && this.#peek === null) return;
     this.frame = f;
     this.#peek = null;
@@ -234,7 +236,7 @@ export class Player extends Emitter {
   changed() {
     if (!this.src.s) return;
     const len = this.length;
-    if (!this.playing) { if (this.frame > len) { this.frame = len; this.emit('time'); } this.redraw(); return; }
+    if (!this.playing) { if (this.frame > this.last) { this.frame = this.last; this.emit('time'); } this.redraw(); return; }
     if (!len) { this.pause(); return; }
     if (this.#back === null) this.#range.hi = this.#range.loop && this.src.s.out !== null ? Math.min(this.src.s.out, len) : len;
     this.#plan.reset();
