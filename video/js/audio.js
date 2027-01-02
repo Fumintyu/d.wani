@@ -10,7 +10,7 @@
 import * as MB from '../vendor/mediabunny.min.mjs';
 import { evaluate } from './anim.js';
 import { Chain, chainKey, db, learnNoise, Loudness, RATE, reach, resample, Sola, Tape } from './dsp.js';
-import { newTrack, seqOf, srcAt } from './model.js';
+import { camOf, newTrack, seqOf, srcAt } from './model.js';
 import { endOf, nextOf, prevOf, transSpan } from './ops.js';
 import { exact } from './time.js';
 import { clamp, yieldToUI } from './util.js';
@@ -131,7 +131,8 @@ class Stretch {
 }
 /** 入れ子のシーケンスの音 */
 class Nested {
-  constructor(x, q, sec) { this.mixer = new Mixer({ p: x.p, s: q, media: x.media, pos: Math.round(sec * RATE), inner: true }); }
+  /** only … 鳴らすトラックを1本にしぼるとき（カメラの束）の、トラックの id */
+  constructor(x, q, sec, only = null) { const s = only ? { ...q, tracks: q.tracks.filter((t) => t.id === only).map((t) => ({ ...t, off: false, solo: false })) } : q; this.mixer = new Mixer({ p: x.p, s, media: x.media, pos: Math.round(sec * RATE), inner: true }); }
   pull(n) { return this.mixer.pull(n); }
   close() { this.mixer.close(); }
 }
@@ -157,7 +158,7 @@ const LEAD = 32; // 速さを変える計算では前後の音も使うので、
 /** クリップ c の、先頭から u 秒目以降の音を 48kHz で読めるようにする */
 export function openSound(x, c, u) {
   const q = c.seq ? seqOf(x.p, c.seq) : null, m = q ? null : x.media(c.media), rate = q ? RATE : m.rate, natural = rate / RATE, t0 = srcAt(c, u), dir = c.rev ? -1 : 1, curved = !!c.ramp?.length;
-  const at = (sec) => (q ? new Nested(x, q, sec) : new Reader(m, sec)), open = (sec) => (c.rev ? new Reverse(at, rate, sec) : at(sec));
+  const at = (sec) => (q ? new Nested(x, q, sec, camOf(q, c)) : new Reader(m, sec)), open = (sec) => (c.rev ? new Reverse(at, rate, sec) : at(sec));
   if (natural === 1 && c.speed === 1 && !curved) return open(t0);
   const go = curved ? (i) => Math.abs(srcAt(c, u + i / RATE) - t0) * RATE : (i) => i * c.speed;
   if (natural === 1 && c.pitch) return new Stretch(open(t0), go);
@@ -263,7 +264,17 @@ class Unit {
   }
 }
 
-const same = (a, b) => a.media === b.media && a.seq === b.seq && a.speed === b.speed && !!a.rev === !!b.rev && !a.ramp?.length && !b.ramp?.length && (a.speed === 1 || !(a.pitch || b.pitch));
+/** 入れ子のシーケンスの、音に関わる中身を表す短い印。中身が変わっていなければ、読んでいる音をそのまま使い続けられる */
+function soundMark(p, id, seen, media) {
+  if (seen.has(id)) return seen.get(id);
+  seen.set(id, '');
+  const q = seqOf(p, id);
+  let m = '';
+  if (q) { const l = q.tracks.filter((t) => t.type === 'a'), text = JSON.stringify([q.fps, q.vol, q.afx, l, l.map((t) => t.clips.map((c) => +!!(c.media && media(c.media)?.hasAudio)))]); let a = 5381, b = 52711; for (let i = 0; i < text.length; i++) { const k = text.charCodeAt(i); a = (a * 33) ^ k; b = (b * 31) ^ k; } m = [text.length, a >>> 0, b >>> 0, ...l.flatMap((t) => t.clips.filter((c) => c.seq).map((c) => soundMark(p, c.seq, seen, media)))].join('.'); }
+  seen.set(id, m);
+  return m;
+}
+const same = (a, b) => a.media === b.media && a.seq === b.seq && (a.cam || '') === (b.cam || '') && a.speed === b.speed && !!a.rev === !!b.rev && !a.ramp?.length && !b.ramp?.length && (a.speed === 1 || !(a.pitch || b.pitch));
 /** 分割しただけで、音がそのまま続いているか */
 const joined = (a, b, fps) => same(a, b) && Math.abs(srcAt(a, a.n / exact(fps)) - b.in) < 1e-3 && a.vol === b.vol && a.pan === b.pan && !a.fo && !b.fi && !chainKey(a.afx) && !chainKey(b.afx) && !a.k?.vol && !b.k?.vol;
 
@@ -279,7 +290,6 @@ export class Mixer {
     this.levels = meters ? [] : null;
     this.loud = meters ? new Loudness() : null;
     this.media = media;
-    this.stamp = 0;
     this.update(p, s);
     this.bus = new Bus(s.afx, pos);
     this.masterKey = chainKey(s.afx);
@@ -287,15 +297,15 @@ export class Mixer {
 
   /** 編集されたあとの内容に差しかえる。変わっていない部分は、そのまま続きを鳴らす */
   update(p, s) {
-    this.p = p; this.s = s; this.stamp++;
-    const keep = new Set(), k = RATE / exact(s.fps), at = (f) => Math.round(f * k);
+    this.p = p; this.s = s;
+    const keep = new Set(), k = RATE / exact(s.fps), at = (f) => Math.round(f * k), marks = new Map();
     this.plan = s.tracks.filter((t) => t.type === 'a').map((t) => {
       const units = [];
       for (const c of t.clips) {
         const m = c.media && this.media(c.media);
         if (c.off || !c.speed || (c.seq ? !seqOf(p, c.seq) : !m?.hasAudio)) continue;
         const head = transSpan(t, c, 'ti'), next = nextOf(t, c), tail = next && !next.off && next.ti ? transSpan(t, next, 'ti') : c.to ? transSpan(t, c, 'to') : null, prev = prevOf(t, c);
-        const key = JSON.stringify([c.media, c.seq && [c.seq, this.stamp], c.f, c.in, c.speed, c.rev, c.ramp, c.pitch, c.ch, s.fps, chainKey(c.afx)]);
+        const key = JSON.stringify([c.media, c.seq && [c.seq, c.cam, soundMark(p, c.seq, marks, this.media)], c.f, c.in, c.speed, c.rev, c.ramp, c.pitch, c.ch, s.fps, chainKey(c.afx)]);
         let u = this.#units.get(c.id);
         if (u && u.key !== key) { u.close(); u = null; }
         u ||= new Unit(this, c);

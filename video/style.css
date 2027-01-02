@@ -831,6 +831,34 @@ dialog:focus { outline: none; }
 .chip-job i { flex: 0 0 90px; height: 5px; border-radius: 3px; background: var(--up); overflow: hidden; }
 .chip-job b { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #ff6a5c, #ffd94a); }
 
+/* ---- カメラの切りかえ ---- */
+.cam-box { position: relative; flex: 1; display: grid; place-content: center; min-height: 0; padding: 6px; overflow: hidden; background: #111312; }
+.cams { display: grid; justify-content: center; gap: 6px; }
+.cam { position: relative; display: block; padding: 0; overflow: hidden; border: 0; border-radius: 5px; background: #000; cursor: pointer; touch-action: manipulation; }
+.cam canvas { display: block; width: 100%; height: 100%; }
+.cam::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
+.cam:hover::after { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5); }
+.cam[aria-pressed=true]::after { box-shadow: inset 0 0 0 3px var(--eye); }
+.cam-pane.live .cam[aria-pressed=true]::after { box-shadow: inset 0 0 0 3px var(--hot); }
+.cam b { position: absolute; left: 6px; top: 6px; min-width: 20px; padding: 1px 5px; border-radius: 4px; background: rgba(8, 10, 9, .78); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+.cam[aria-pressed=true] b { background: var(--eye); color: #2b2100; }
+.cam-pane.live .cam[aria-pressed=true] b { background: var(--hot); color: var(--hot-ink); }
+.cam > span { position: absolute; left: 0; right: 0; bottom: 0; padding: 9px 7px 4px; overflow: hidden; background: linear-gradient(transparent, rgba(6, 8, 7, .8)); color: #e9eeeb; font-size: 11px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.cam-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; border-top: 1px solid #262a28; }
+.cam-bar .sel { flex: 1 1 92px; min-width: 0; max-width: 210px; }
+.cam-bar .end { margin-left: auto; }
+.cam-none { display: grid; justify-items: center; gap: 12px; max-width: 380px; padding: 10px 16px; text-align: center; }
+.cam-none .note { line-height: 1.75; }
+.cams[hidden], .cam-none[hidden], .cam-bar[hidden] { display: none; }
+.cam-list { max-height: min(330px, 42vh); }
+.cam-row { display: grid; grid-template-columns: 26px 72px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 4px 10px 4px 8px; border: 0; border-radius: 7px; background: var(--panel2); color: var(--ink); text-align: left; cursor: pointer; }
+.cam-row:hover { background: var(--up); }
+.cam-row canvas { width: 72px; height: 40px; border-radius: 4px; background: #0c0e0d; }
+.cam-row > b { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid #5b645f; border-radius: 6px; font-size: 13px; }
+.cam-row[aria-checked=true] { background: #2c3029; box-shadow: inset 0 0 0 1px rgba(255, 217, 74, .5); }
+.cam-row[aria-checked=true] > b { border-color: var(--eye); background: var(--eye); color: #2b2100; }
+.cam-row small { color: var(--sub); font-variant-numeric: tabular-nums; }
+
 /* ---- 指で使う画面（タブレット・スマホ）。押すところを大きくする ---- */
 
 .touchy .ib { width: 36px; height: 36px; border-radius: 8px; }
@@ -1062,6 +1090,9 @@ dialog:focus { outline: none; }
 .phone .stamps { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
 .phone .stamps button { font-size: 29px; }
 .phone .foot-note { display: none; }
+.phone .cam-bar { gap: 6px; }
+.phone .cam-bar > .note { display: none; }
+.phone .cam-bar .sel { max-width: 132px; }
 .phone .chipb { width: 46px; height: 42px; }
 .phone .looks { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); max-height: 300px; }
 .phone .cap-r { grid-template-columns: 76px minmax(0, 1fr) 40px; }

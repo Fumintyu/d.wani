@@ -44,7 +44,7 @@ export const TEXT = {
 export const SHAPE = { type: 'rect', w: 40, h: 40, r: 0, pts: 5, inner: 50, fill: '#4db077', fill2: '', ga: 90, fo: 100, line: '#ffffff', lw: 0, sh: 0, shc: '#000000', sha: 90, shd: 2, shb: 4, dash: false, open: false, path: [] };
 
 export const KINDS = {
-  video: { ...SRC, tw: '', ...VIS }, image: { ...VIS }, seq: { ...SRC, ...VIS }, audio: { ...SRC, ...SND },
+  video: { ...SRC, tw: '', ...VIS }, image: { ...VIS }, seq: { ...SRC, cam: '', ...VIS }, audio: { ...SRC, ...SND },
   color: { ...VIS, color: '#000000', color2: '', ga: 90 }, adjust: { ...VIS }, text: { ...VIS, t: TEXT }, shape: { ...VIS, s: SHAPE }, cap: { s: '' },
 };
 const copy = (v) => (v && typeof v === 'object' ? structuredClone(v) : v);
@@ -92,6 +92,9 @@ export function withDefaults(p) {
   const track = (t) => ({ ...newTrack(t.type, t.name), ...t, ...(t.type === 'c' ? { st: { ...CAP_STYLE, ...t.st } } : {}), clips: t.clips.map(clip) });
   return { ...createProject(), ...p, assets: (p.assets || []).map((a) => ({ name: '', bin: null, label: '', note: '', at: 0, ...a })), seqs: p.seqs.map((s) => ({ ...createSeq({ v: 0, a: 0 }), ...s, tracks: s.tracks.map(track) })) };
 }
+
+/** カメラの束を置いたクリップ c が映す（鳴らす）、中のトラックの id。束として使っていなければ null */
+export const camOf = (q, c) => (!c.cam ? null : q.tracks.some((t) => t.id === c.cam) ? c.cam : q.tracks.find((t) => t.type === (c.kind === 'audio' ? 'a' : 'v') && t.clips.length)?.id ?? null);
 
 /** 素材から、映像と音声のクリップ（組）を作る。fps はシーケンスのコマ数 */
 export function clipsFrom(m, fps, { from = 0, to = m.duration } = {}) {

@@ -3,6 +3,7 @@
 
 import { valueAt } from './anim.js';
 import { lengthOf } from './model.js';
+import { flatten } from './multi.js';
 import * as O from './ops.js';
 import { exact } from './time.js';
 
@@ -22,7 +23,9 @@ const r4 = (v) => Math.round(v * 1e4) / 1e4;
 
 /** シーケンスを XML にする。{ text, skipped: 引きつげなかったものの名前 } を返す */
 export function toXml(A) {
-  const { p, s, store } = A, seen = new Map(), skipped = new Set(), ids = new Map(), F = exact(s.fps);
+  // カメラの束は、選んだカメラの素材に置きかえてから書く（作品のほうは変えない）
+  const { store } = A, p = structuredClone(A.p), s = p.seqs.find((q) => q.id === p.cur), cams = s.tracks.flatMap((t) => t.clips).filter((c) => c.kind === 'seq' && c.cam), left = cams.length ? flatten(p, s, cams.map((c) => c.id)).left : 0;
+  const seen = new Map(), skipped = new Set(), ids = new Map(), F = exact(s.fps);
   const clipId = (c) => { if (!ids.has(c.id)) ids.set(c.id, `clipitem-${ids.size + 1}`); return ids.get(c.id); };
   const fileOf = (m) => {
     if (seen.has(m.id)) return ['file', { id: seen.get(m.id) }];
@@ -32,7 +35,7 @@ export function toXml(A) {
       ['media', m.kind !== 'audio' && ['video', ['duration', n], ['samplecharacteristics', rate(s.fps), ['width', m.w], ['height', m.h], ['anamorphic', 'FALSE'], ['pixelaspectratio', 'square'], ['fielddominance', 'none']]], m.hasAudio && ['audio', ['samplecharacteristics', ['depth', 16], ['samplerate', 48000]], ['channelcount', 2]]]];
   };
   const usable = (c) => c.media && store.media(c.media), tracks = { v: s.tracks.filter((t) => t.type === 'v'), a: s.tracks.filter((t) => t.type === 'a') }, places = new Map();
-  for (const k of ['v', 'a']) tracks[k].forEach((t, ti) => { let i = 0; for (const c of t.clips) { if (usable(c)) places.set(c.id, { t: ti + 1, i: ++i, k }); else skipped.add({ text: '文字', shape: '図形', color: '色の画面', adjust: '調整レイヤー', seq: 'ネスト' }[c.kind] || '見つからない素材'); } });
+  for (const k of ['v', 'a']) tracks[k].forEach((t, ti) => { let i = 0; for (const c of t.clips) { if (usable(c)) places.set(c.id, { t: ti + 1, i: ++i, k }); else skipped.add({ text: '文字', shape: '図形', color: '色の画面', adjust: '調整レイヤー', seq: left && c.cam ? 'カメラの束（速さや効果を変えたもの）' : 'ネスト' }[c.kind] || '見つからない素材'); } });
   const item = (c, t) => {
     const m = store.media(c.media), sound = c.kind === 'audio', v = c.speed || 1, from = Math.round((c.rev ? m.duration - c.in : c.in) * F / v), f = (path) => valueAt(c, path, c.z), pals = s.tracks.flatMap((x) => x.clips).filter((x) => x.id === c.id || (c.link && x.link === c.link)).filter((x) => places.has(x.id)), out = [];
     if (c.ramp) skipped.add('速度カーブ（平均の速さになります）');

@@ -6,7 +6,8 @@ import { afxDefaults, afxOf, AFX_PRESETS } from './dsp.js';
 import { renderStill } from './exporter.js';
 import { fxDefaults, fxOf } from './fx.js';
 import { gradeDefaults, lookOf } from './grade.js';
-import { clipsFrom, createSeq, isVisual, lengthOf, newClip, seqOf, settingsFrom, TEXT, typeOf } from './model.js';
+import { camOf, clipsFrom, createSeq, isVisual, lengthOf, newClip, seqOf, settingsFrom, TEXT, typeOf } from './model.js';
+import { camAt, camClips, camsOf, flatten, setCam, setMulti, setSound, switchCam } from './multi.js';
 import * as O from './ops.js';
 import { Player } from './player.js';
 import { fromTemplate, STYLE_KEYS, styleOf } from './presets.js';
@@ -210,6 +211,7 @@ export class App extends Emitter {
       const inner = seqOf(p, it.seq);
       if (!inner || !this.store.canNest(it.seq)) { toast('シーケンスの中に、自分自身を入れることはできません。', { bad: true }); return []; }
       const all = lengthOf(inner) / exact(inner.fps), from = clamp(it.from ?? 0, 0, all), n = Math.max(1, Math.round((clamp(it.to ?? all, from, all) - from) * exact(q.fps))), same = { seq: inner.id, name: inner.name, n, in: from, label: inner.label || '', link: uid() };
+      if (inner.multi && camsOf(inner).length) { const l = camClips(p, inner, { n, from }).filter((c) => it.part !== (c.kind === 'audio' ? 'v' : 'a')); return l.length > 1 ? l : l.map((c) => ({ ...c, link: null })); }
       const sound = O.tracksOf(inner, 'a').some((t) => t.clips.length) || inner.tracks.some((t) => t.clips.some((c) => c.kind === 'seq')), l = [it.part !== 'a' && newClip('seq', same), it.part !== 'v' && sound && newClip('audio', same)].filter(Boolean);
       return l.length > 1 ? l : l.map((c) => ({ ...c, link: null }));
     }
@@ -368,6 +370,46 @@ export class App extends Emitter {
   ungroup() { const ids = [...this.sel]; this.edit('グループを解除', (q) => O.ungroup(q, ids)); }
   toggleOff() { const l = this.store.clips, on = l.some((c) => c.off), ids = l.map((c) => c.id); if (ids.length) this.edit(on ? '有効にする' : '無効にする', (q) => { for (const id of ids) O.find(q, id).c.off = !on; }); }
   async nest() { if (!this.sel.size) { toast('まとめたいクリップを選んでください。'); return; } const name = await askText({ title: 'ネストの名前', value: `ネスト ${this.p.seqs.length}` }); if (!name) return; const ids = [...this.sel]; let made; this.edit('ネスト化', (q, p) => { made = O.nest(p, q, ids, name); return !!made; }); if (made) this.store.select(made); }
+  // ---- カメラの切りかえ ----
+
+  /** 再生位置にあるカメラの束 { c, t, q }。なければ null */
+  get cam() { return this.s ? camAt(this.p, this.s, this.f) : null; }
+  /** 再生位置のカメラを n 番目（0から）に替える。再生中と cut のときは、そこで切って後ろ側だけを替える */
+  camTo(n, { cut = this.player.playing || prefs.camCut } = {}) {
+    const { cam, f } = this, to = cam && camsOf(cam.q)[n];
+    if (!cam) { toast('再生位置に、カメラの束がありません。'); return false; }
+    if (!to || camOf(cam.q, cam.c) === to.id) return !!to;
+    return !!this.edit(`カメラ${n + 1}に切りかえ`, (q, p) => !!switchCam(p, q, f, to.id, cut));
+  }
+  /** 選んでいるクリップ（ids）のカメラを id に替える */
+  setCam(id, ids = [...this.sel]) { this.edit('カメラを替える', (q, p) => setCam(p, q, ids, id)); }
+  /** 選んでいる（なければ再生位置の）カメラの束を、中の素材のクリップに置きかえる */
+  flatCam() {
+    const ids = this.store.clips.filter((c) => c.seq && seqOf(this.p, c.seq)?.multi).map((c) => c.id), l = ids.length ? ids : this.cam ? [this.cam.c.id] : [];
+    if (!l.length) { toast('ばらしたいカメラの束を選んでください。'); return; }
+    let r;
+    this.edit('カメラの束をばらす', (q, p) => { r = flatten(p, q, l); return r.ids.length > 0; });
+    if (r.ids.length) this.store.select(r.ids, { link: false });
+    if (r.left) toast(r.ids.length ? `${r.left}個は、そのままでは置きかえられないので残しました（速さを変えたものや、束の中と外の両方で効果をつけたもの）。` : 'この束は、そのままでは置きかえられません（速さを変えたものや、束の中と外の両方で効果をつけたもの、いくつもの音をまぜているもの）。', { ms: 6000 });
+  }
+  /** タイムラインで重ねて選んだクリップを、いまの並びのままカメラの束にする */
+  toCams() {
+    const { s } = this, ids = [...this.sel], on = O.tracksOf(s, 'v').filter((t) => !t.lock && t.clips.some((c) => ids.includes(c.id)));
+    if (on.length < 2) return false;
+    let made = null;
+    this.edit('カメラの束にする', (q, p) => {
+      made = O.nest(p, q, ids, `カメラの束 ${p.seqs.filter((x) => x.multi).length + 1}`);
+      if (!made) return false;
+      const inner = p.seqs.at(-1);
+      for (const t of inner.tracks) if (t.clips.length) t.name = t.clips[0].name || t.name;
+      setMulti(p, inner, true);
+      setSound(p, inner, camsOf(inner).find((x) => x.a)?.a.id || 'all');
+      return true;
+    });
+    if (made) { this.store.select(made); this.emit('open', 'cams'); }
+    return !!made;
+  }
+
   setLabel(color) { const ids = [...this.sel]; this.edit('ラベルの色', (q) => { for (const id of ids) O.find(q, id).c.label = color; }); }
   rename(id) { const c = O.find(this.s, id)?.c; if (c) askText({ title: 'クリップの名前', value: c.name }).then((v) => v && this.edit('名前の変更', (q) => { for (const x of O.withLinked(q, [id])) O.find(q, x).c.name = v; })); }
 

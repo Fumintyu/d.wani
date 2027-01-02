@@ -14,6 +14,7 @@ import { btn, heading, openDialog, toast } from './ui.js';
 import { clamp, fmtBytes, h } from './util.js';
 import { toXml } from './xml.js';
 import { runAuto } from './auto.js';
+import { makeCams } from './cams.js';
 
 const FONT = '.ttf,.otf,.woff,.woff2', SUBS = /\.(srt|vtt|sbv|ass|ssa)$/i;
 /** 失敗したら、わけを短く知らせる */
@@ -32,6 +33,7 @@ export function wire(A) {
   on('mark', (id) => markDialog(A, id)); on('chapters', () => copyChapters(A)); on('showtext', showText);
   on('rec', () => { A.player.pause(); recordVoice(A); }); on('cam', () => { A.player.pause(); recordScreen(A); });
   on('auto', (kind, o) => runAuto(A, kind, o)); on('full', () => A.pm?.full()); on('prefs', (page) => prefsDialog(A, page)); on('help', (page) => helpDialog(A, page));
+  on('multicam', () => makeCams(A));
   on('keepfx', (o) => keepDialog(A, o));
   on('lutfile', (cb) => pickFiles('.cube', false).then(([f]) => f && store.addLut(f).then((id) => { toast(`「${f.name}」を読み込みました。`); cb?.(id); })).catch(tell('LUTファイルを読み込めませんでした。')));
   on('fontfile', (cb) => pickFiles(FONT, false).then(([f]) => f && store.addFont(f).then((id) => { toast(`書体「${f.name}」を読み込みました。`); cb?.(id); })).catch(tell('書体ファイルを読み込めませんでした。')));

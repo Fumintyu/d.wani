@@ -1,7 +1,7 @@
 // 自動処理のうち、音を手がかりにするもの。無音カット・拍・音楽を小さくする・字幕の枠・音で位置合わせ。
 // 絵を調べるものは auto-pic.js、軽いコピーは proxy.js にある。
 
-import { beatsOf, Differ, cutsOf, guessLevel, offsetOf, onsets, quiet, shapeOf, spoken, thin } from './analyze.js';
+import { beatsOf, Differ, cutsOf, guessLevel, matchOf, offsetOf, onsets, quiet, shapeOf, spoken, thin } from './analyze.js';
 import { reframe, stabilize, track } from './auto-pic.js';
 import { openSound } from './audio.js';
 import { board, heard, Job, knob, line, looks } from './job.js';
@@ -334,6 +334,50 @@ async function caps(A) {
 
 // ---- 音で位置を合わせる ----------------------------------------------------
 
+const waveOf = (u) => { const { ch, n } = u.m.peaks, a = ch[0][0], b = ch[1][0], o = new Float32Array(Math.min(n, a.length)); for (let i = 0; i < o.length; i++) o[i] = Math.max(a[i], b[i]) / 255; return shapeOf(o); };
+const SURE = 0.95; // 合ったと信じてよい確かさ（matchOf の説明を参照）
+/**
+ * 素材 units（[{ m }, …]）の音をくらべて、ずれを調べる。基準（base）とじかに合わないものは、合ったものを通して合わせる（途中で録り直したカメラなど）。
+ * base が null なら、いちばん多くがつながる組を選ぶ。
+ * Map(unit → { off: 基準の頭から何秒後に始まるか, sure: 確かさ, on: 信じてよいか }) を返す
+ */
+export async function alignBySound(A, units, base, tick) {
+  await heard(A, units.map((u) => u.m), (k, t) => tick(k * 0.6, t));
+  const waves = units.map(waveOf), most = (units.length * (units.length - 1)) / 2 || 1, known = new Map();
+  const pair = async (a, b) => {
+    const i = units.indexOf(a), j = units.indexOf(b), key = Math.min(i, j) * units.length + Math.max(i, j);
+    if (!known.has(key)) { await tick(0.6 + (0.35 * known.size) / most); const r = matchOf(waves[Math.min(i, j)], waves[Math.max(i, j)], PEAKS); known.set(key, { off: r.lag / PEAKS, sure: r.sure }); }
+    const r = known.get(key);
+    return { off: i < j ? r.off : -r.off, sure: r.sure, via: a };
+  };
+  const grow = async (root) => {
+    const got = new Map([[root, { off: 0, sure: Infinity, on: true }]]), near = new Map();
+    for (let fresh = [root]; fresh.length; ) {
+      for (const u of units) if (!got.has(u)) for (const a of fresh) { const r = await pair(a, u); if (!(near.get(u)?.sure >= r.sure)) near.set(u, r); }
+      fresh = units.filter((u) => !got.has(u) && near.get(u).sure > SURE);
+      for (const u of fresh) got.set(u, { ...near.get(u), on: true });
+    }
+    for (const [u, r] of near) if (!got.has(u)) got.set(u, { ...r, on: false });
+    return got;
+  };
+  const size = (m) => [...m.values()].filter((r) => r.on).length, left = new Set(units);
+  let best = base && (await grow(base));
+  for (const u of base ? [] : [...units].sort((a, b) => b.m.duration - a.m.duration)) {
+    if (!left.has(u) || (best && size(best) >= left.size)) continue;
+    const got = await grow(u);
+    for (const [x, r] of got) if (r.on) left.delete(x);
+    if (!best || size(got) > size(best)) best = got;
+  }
+  for (const [u, r] of best) { // 近いほうから順に、細かく合わせながら、基準からのずれに直す
+    if (!r.via) continue;
+    await tick(0.97);
+    if (r.on) r.off = await fine(A, r.via, u, r.off).catch(() => r.off);
+    r.off += best.get(r.via).off;
+  }
+  await tick(1);
+  return best;
+}
+
 async function sync(A) {
   const { s, store } = A, fps = exact(s.fps), seen = new Set(), units = [];
   for (const c of store.clips) {
@@ -347,21 +391,12 @@ async function sync(A) {
   if (units.some((u) => u.a.speed !== 1 || u.a.rev || u.a.ramp?.length)) { toast('速さを変えたクリップは、音で合わせられません。', { bad: true }); return; }
   let base = units.find((u) => u.video) || units[0], found = null, mute = units.some((u) => u.video) && units.some((u) => !u.video);
   const job = new Job(A, '音で位置を合わせる');
-  const wave = (u) => { const { ch, n } = u.m.peaks, a = ch[0][0], b = ch[1][0], o = new Float32Array(Math.min(n, a.length)); for (let i = 0; i < o.length; i++) o[i] = Math.max(a[i], b[i]) / 255; return shapeOf(o); };
-  const match = () => job.run('音を比べています…', async (tick) => {
-    await heard(A, units.map((u) => u.m), (k, t) => tick(k * 0.6, t));
-    const a = wave(base), out = new Map();
-    let i = 0;
-    for (const u of units) { if (u !== base) { await tick(0.6 + (0.4 * i) / units.length); const r = offsetOf(a, wave(u)); out.set(u, { off: r.lag / PEAKS, sure: r.score, on: r.score > 9 }); } i++; }
-    for (const [u, r] of out) { await tick(0.97); r.off = await fine(A, base, u, r.off).catch(() => r.off); }
-    await tick(1);
-    return out;
-  });
+  const match = () => job.run('音を比べています…', (tick) => alignBySound(A, units, base, tick));
   const show = async () => {
     found = await match();
     if (!found) return;
     job.fill(h('p', { class: 'note' }, '同じ音が聞こえる所を見つけて、位置を合わせます。'), line('基準にするもの', select({ label: '基準にするもの', items: units.map((u, i) => [i, u.name]), get: () => units.indexOf(base), set: (v) => { base = units[v]; show(); } })),
-      h('div', { class: 'au-list' }, units.filter((u) => u !== base).map((u) => { const r = found.get(u), now = (u.a.f - base.a.f) / fps, to = r.off + u.a.in - base.a.in, d = to - now; return h('div', { class: 'au-item' }, check({ label: `${u.name}を合わせる`, get: () => r.on, set: (v) => { r.on = v; } }), h('span', { class: 'au-name' }, u.name), h('span', null, r.sure > 9 ? (Math.abs(d) < 0.5 / fps ? 'もう合っています' : `${d > 0 ? '後ろ' : '前'}へ ${Math.abs(d).toFixed(2)}秒`) : '合う所が見つかりません'), h('em', { class: r.sure > 14 ? 'good' : r.sure > 9 ? '' : 'bad' }, r.sure > 14 ? 'たしか' : r.sure > 9 ? 'たぶん' : '自信なし')); })),
+      h('div', { class: 'au-list' }, units.filter((u) => u !== base).map((u) => { const r = found.get(u), now = (u.a.f - base.a.f) / fps, to = r.off + u.a.in - base.a.in, d = to - now; return h('div', { class: 'au-item' }, check({ label: `${u.name}を合わせる`, get: () => r.on, set: (v) => { r.on = v; } }), h('span', { class: 'au-name' }, u.name), h('span', null, r.sure > SURE ? (Math.abs(d) < 0.5 / fps ? 'もう合っています' : `${d > 0 ? '後ろ' : '前'}へ ${Math.abs(d).toFixed(2)}秒`) : '合う所が見つかりません'), h('em', { class: r.sure > 1.25 ? 'good' : r.sure > SURE ? '' : 'bad' }, r.sure > 1.25 ? 'たしか' : r.sure > SURE ? 'たぶん' : '自信なし')); })),
       units.some((u) => u.video) && units.some((u) => !u.video) && line('カメラの音', check({ label: 'カメラの音を消す', text: '別に録った音を使い、動画の音は消す', get: () => mute, set: (v) => { mute = v; } })),
       job.foot('合わせる', () => {
         const list = units.filter((u) => u !== base && found.get(u).on);

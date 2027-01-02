@@ -4,6 +4,7 @@ import { BAR, contextMenu, menuOf } from './cmds.js';
 import { Bin } from './bin.js';
 import { CaptionPanel } from './caps.js';
 import { ColorPanel } from './color.js';
+import { CamPanel } from './cams.js';
 import { Docks, WORKS } from './dock.js';
 import { LOGO } from './icons.js';
 import { effectsPanel, titlesPanel } from './library.js';
@@ -86,7 +87,7 @@ export class Desk {
     A.samples = new Samples(A);
     A.probe = new Probe(A);
     A.bin = new Bin(A);
-    panels = [{ id: 'bin', name: '素材', icon: 'folder', el: A.bin.el, show: () => A.bin.show() }, { id: 'source', name: '素材ビューアー', icon: 'eye', el: A.sm.el, show: () => A.sm.show(), hide: () => A.sm.pause() }, { id: 'effects', name: 'エフェクト', icon: 'fx', part: effectsPanel }, { id: 'titles', name: '文字・図形', icon: 'text', part: titlesPanel }, { id: 'caps', name: '字幕', icon: 'cc', part: (a) => (a.caps = new CaptionPanel(a)) }, { id: 'history', name: '記録', icon: 'history', part: (a) => new HistoryPanel(a) }, { id: 'marks', name: 'マーカー', icon: 'marker', part: (a) => new MarksPanel(a) }, { id: 'color', name: 'カラー', icon: 'palette', part: (a) => new ColorPanel(a) }, { id: 'mixer', name: 'ミキサー', icon: 'volume', part: (a) => new MixerPanel(a) }, { id: 'scopes', name: 'スコープ', icon: 'graph', part: (a) => new Scopes(a) }, ...panels].map((p) => { if (!p.part) return p; const q = p.part(A); return { ...p, el: q.el, show: () => q.show?.(), hide: () => q.hide?.() }; });
+    panels = [{ id: 'bin', name: '素材', icon: 'folder', el: A.bin.el, show: () => A.bin.show() }, { id: 'source', name: '素材ビューアー', icon: 'eye', el: A.sm.el, show: () => A.sm.show(), hide: () => A.sm.pause() }, { id: 'effects', name: 'エフェクト', icon: 'fx', part: effectsPanel }, { id: 'titles', name: '文字・図形', icon: 'text', part: titlesPanel }, { id: 'caps', name: '字幕', icon: 'cc', part: (a) => (a.caps = new CaptionPanel(a)) }, { id: 'history', name: '記録', icon: 'history', part: (a) => new HistoryPanel(a) }, { id: 'marks', name: 'マーカー', icon: 'marker', part: (a) => new MarksPanel(a) }, { id: 'color', name: 'カラー', icon: 'palette', part: (a) => new ColorPanel(a) }, { id: 'cams', name: 'カメラ', icon: 'cams', part: (a) => new CamPanel(a) }, { id: 'mixer', name: 'ミキサー', icon: 'volume', part: (a) => new MixerPanel(a) }, { id: 'scopes', name: 'スコープ', icon: 'graph', part: (a) => new Scopes(a) }, ...panels].map((p) => { if (!p.part) return p; const q = p.part(A); return { ...p, el: q.el, show: () => q.show?.(), hide: () => q.hide?.() }; });
     const tl = new TimelinePane(A), props = new Inspector(A);
     const map = new Map([['timeline', { name: 'タイムライン', icon: 'film', el: tl.el }], ['program', { name: 'プレビュー', icon: 'play', el: A.pm.el, show: () => A.pm.fit() }], ['props', { name: '設定', icon: 'tune', el: props.el, show: () => props.show(), hide: () => props.hide() }], ...panels.map((p) => [p.id, { name: p.name, icon: p.icon, el: p.el, show: () => p.show?.(), hide: () => p.hide?.() }])]);
     this.name = h('button', { type: 'button', class: 'pname', 'data-tip': '作品の名前を変える', onclick: () => A.run('name') });

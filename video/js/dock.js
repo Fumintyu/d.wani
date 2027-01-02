@@ -11,7 +11,7 @@ const row = (...k) => ({ row: k.map((x) => x[1]), at: k.map((x) => x[0]) }), col
 const TL = { tabs: ['timeline'], on: 'timeline' };
 export const WORKS = [
   { id: 'edit', name: '基本', make: () => col([0.56, row([0.27, tabs('bin', 'effects', 'titles', 'caps', 'history')], [0.46, tabs('program', 'source')], [0.27, tabs('props', 'color', 'mixer')])], [0.44, TL]) },
-  { id: 'two', name: '2画面', make: () => col([0.53, row([0.5, tabs('source', 'props', 'mixer', 'scopes')], [0.5, tabs('program')])], [0.47, row([0.25, tabs('bin', 'effects', 'titles', 'caps', 'marks', 'history')], [0.75, TL])]) },
+  { id: 'two', name: '2画面', make: () => col([0.53, row([0.5, tabs('source', 'cams', 'props', 'mixer', 'scopes')], [0.5, tabs('program')])], [0.47, row([0.25, tabs('bin', 'effects', 'titles', 'caps', 'marks', 'history')], [0.75, TL])]) },
   { id: 'color', name: 'カラー', make: () => col([0.64, row([0.27, tabs('scopes', 'effects', 'bin')], [0.46, tabs('program', 'source')], [0.27, tabs('color', 'props')])], [0.36, TL]) },
   { id: 'audio', name: '音声', make: () => col([0.56, row([0.4, tabs('mixer', 'effects', 'bin')], [0.33, tabs('program', 'source')], [0.27, tabs('props')])], [0.44, TL]) },
   { id: 'text', name: '文字', make: () => col([0.58, row([0.29, tabs('titles', 'caps', 'bin')], [0.43, tabs('program', 'source')], [0.28, tabs('props')])], [0.42, TL]) },
@@ -51,7 +51,7 @@ export class Docks {
   open(id, { quiet = false } = {}) {
     if (!this.panels.has(id)) return;
     let g = this.groupOf(id);
-    if (!g) { const mates = { source: ['program'], scopes: ['bin', 'effects', 'source'], marks: ['bin', 'history'], history: ['bin'], caps: ['titles', 'bin'], titles: ['bin', 'effects'], effects: ['bin'], bin: ['effects'], color: ['props'], mixer: ['props', 'color'], props: ['color'] }[id] || ['props']; g = mates.map((x) => this.groupOf(x)).find(Boolean) || this.#walk((n) => (n.on === 'timeline' ? null : n)); g.tabs.push(id); g.on = id; this.#keep(); if (this.#big && this.#big !== g) this.#big = null; this.render(); } else if (g.on !== id || (this.#big && this.#big !== g)) { g.on = id; if (this.#big && this.#big !== g) this.#big = null; this.#keep(); this.render(); }
+    if (!g) { const mates = { cams: ['bin', 'source'], source: ['program'], scopes: ['bin', 'effects', 'source'], marks: ['bin', 'history'], history: ['bin'], caps: ['titles', 'bin'], titles: ['bin', 'effects'], effects: ['bin'], bin: ['effects'], color: ['props'], mixer: ['props', 'color'], props: ['color'] }[id] || ['props']; g = mates.map((x) => this.groupOf(x)).find(Boolean) || this.#walk((n) => (n.on === 'timeline' ? null : n)); g.tabs.push(id); g.on = id; this.#keep(); if (this.#big && this.#big !== g) this.#big = null; this.render(); } else if (g.on !== id || (this.#big && this.#big !== g)) { g.on = id; if (this.#big && this.#big !== g) this.#big = null; this.#keep(); this.render(); }
     if (!quiet) { const el = this.host.querySelector(`.group[data-has~="${id}"]`); if (el) this.focus(el); }
   }
   close(id) { const g = this.groupOf(id); if (!g || id === 'timeline' || id === 'program') return; this.#pull(id); this.#keep(); this.render(); }

@@ -4,6 +4,7 @@
 import { Mixer, RATE } from './audio.js';
 import { NUDGE, Shelf, supply } from './media.js';
 import { lengthOf } from './model.js';
+import { gatherCams } from './multi.js';
 import { Renderer } from './render.js';
 import { gather, needed, sourceTime, stampOf } from './scene.js';
 import { exact } from './time.js';
@@ -16,14 +17,14 @@ const AHEAD = 1; // 次のクリップは1秒前から読み始める
 /** これから映すコマの計画。i 番目に映るのは何コマ目で、どの素材が要るか */
 class Plan {
   #maps = new Map();
-  /** at(i) は i 番目に映すコマ。範囲の外なら null。くり返し再生では lap（何周目か）も返す */
-  constructor(src, at) { this.src = src; this.at = at; }
+  /** at(i) は i 番目に映すコマ。範囲の外なら null。くり返し再生では lap（何周目か）も返す。cams() が真なら、切りかえ用の全部のカメラも読む */
+  constructor(src, at, cams) { this.src = src; this.at = at; this.cams = cams; }
   need(i) {
     let m = this.#maps.get(i);
     if (m) return m;
     m = new Map();
     const x = this.at(i);
-    if (x) gather(this.src.p, this.src.s, x.f, (e) => m.set(`${e.key}#${x.lap}`, e));
+    if (x) { const add = (e) => m.set(`${e.key}#${x.lap}`, e); gather(this.src.p, this.src.s, x.f, add); if (this.cams?.()) gatherCams(this.src.p, this.src.s, x.f, add); }
     this.#maps.set(i, m);
     return m;
   }
@@ -80,7 +81,7 @@ class Stream {
 
 /** 合図：time … 位置が動いた、state … 再生・停止が切り替わった、paint … 描いた */
 export class Player extends Emitter {
-  frame = 0; playing = false; rate = 1; loop = false; scrubSound = true; useProxy = true; volume = 1;
+  frame = 0; playing = false; rate = 1; loop = false; scrubSound = true; useProxy = true; volume = 1; cams = false;
   #peek = null; #run = 0; #stills = new Map(); #streams = new Map(); #photos; #ac = null; #out = null; #nodes = new Set(); #mixers = []; #asleep = false; #plan = null; #range = null; #back = null; #i = 0; #meters = []; #scrub = null; #tick = 0;
 
   /** src … { p: プロジェクト, s: 表示中のシーケンス, media(id) } をいつでも返せるもの */
@@ -155,7 +156,7 @@ export class Player extends Emitter {
     this.emit('state');
     this.emit('time');
     const ac = this.#audio(), step = (this.step = Math.max(1, Math.ceil((Math.abs(rate) * this.fps) / 61)));
-    this.#plan = new Plan(this.src, (i) => this.#frameAt(i));
+    this.#plan = new Plan(this.src, (i) => this.#frameAt(i), () => this.cams);
     this.#i = 0;
     this.#openStreams(0);
     const sound = this.#sound(start), first = sound.next();
@@ -411,6 +412,11 @@ export class Player extends Emitter {
     if (plain && !was) this.#paint(this.shown);
     return c;
   }
+
+  /** 素材の、いまのコマ。カメラの一覧など、画面の外でも同じ絵を使うとき用。{ c, key, seq, f } を渡す */
+  image(q) { return this.#asleep ? null : this.#image(q, this.playing ? this.#frameAt(this.#i)?.lap ?? 0 : 0); }
+  /** 切りかえ用の全部のカメラを、再生しながら読むかどうか */
+  watchCams(on) { if (this.cams === on) return; this.cams = on; if (this.playing) this.changed(); else this.redraw(); }
 
   #image(q, lap) {
     const { c, key, seq, f } = q, m = this.src.media(c.media);

@@ -165,16 +165,47 @@ export function beatsOf({ all, low, per, lag }) {
  * score は、いちばん合う所がどれだけ飛びぬけているか（5 くらいから信用できる）
  */
 export function offsetOf(a, b, { from = -Infinity, to = Infinity } = {}) {
+  const at = cross(a, b);
+  let lag = 0, top = -Infinity, sum = 0, sq = 0, c = 0;
+  for (let L = -b.length + 1; L < a.length; L++) { if (L < from || L > to) continue; const v = at(L); sum += v; sq += v * v; c++; if (v > top) { top = v; lag = L; } }
+  const mean = sum / (c || 1), sd = Math.sqrt(Math.max(0, sq / (c || 1) - mean * mean)) || 1e-9;
+  return { lag, score: (top - mean) / sd };
+}
+/** a と b を L だけずらしたときの似かたを返す関数を作る */
+function cross(a, b) {
   const n = 2 ** Math.ceil(Math.log2(a.length + b.length)), fft = new FFT(n);
   const put = (x) => { const re = new Float64Array(n), im = new Float64Array(n); let m = 0; for (const v of x) m += v; m /= x.length || 1; for (let i = 0; i < x.length; i++) re[i] = x[i] - m; fft.run(re, im); return [re, im]; };
   const [ar, ai] = put(a), [br, bi] = put(b);
   // 周波数ごとの大きさを少しそろえると、低い音にだまされにくい
   for (let i = 0; i < n; i++) { const re = ar[i] * br[i] + ai[i] * bi[i], im = ai[i] * br[i] - ar[i] * bi[i], k = 1 / (Math.hypot(re, im) ** 0.5 + 1e-9); ar[i] = re * k; ai[i] = im * k; }
   fft.run(ar, ai, true);
-  let lag = 0, top = -Infinity, sum = 0, sq = 0, c = 0;
-  for (let L = -b.length + 1; L < a.length; L++) { if (L < from || L > to) continue; const v = ar[(L + n) % n]; sum += v; sq += v * v; c++; if (v > top) { top = v; lag = L; } }
-  const mean = sum / (c || 1), sd = Math.sqrt(Math.max(0, sq / (c || 1) - mean * mean)) || 1e-9;
-  return { lag, score: (top - mean) / sd };
+  return (L) => ar[(L + n) % n];
+}
+/**
+ * shapeOf の形にした2つの音が、いちばんよく合う所をさがす。rate は1秒あたりの数。{ lag, sure } を返す。
+ * sure は「重なっている所の似かた（−1〜1）× √（重なる秒数）」。関係のない音では、長さによらず 0.7 くらいまでにしかならない
+ */
+export function matchOf(a, b, rate) {
+  const at = cross(a, b), top = [], K = 12;
+  for (let L = -b.length + 2; L < a.length - 1; L++) { // 似かたの山を、高いほうから K 個
+    const v = at(L);
+    if (!(v > at(L - 1) && v >= at(L + 1)) || (top.length === K && v <= top[K - 1].v)) continue;
+    let i = top.length; while (i && top[i - 1].v < v) i--;
+    top.splice(i, 0, { v, L }); if (top.length > K) top.pop();
+  }
+  const soft = (x) => Float32Array.from(x, (v, i) => ((x[i - 1] || 0) + 2 * v + (x[i + 1] || 0)) / 4), p = soft(a), q = soft(b);
+  let best = { lag: 0, sure: 0 };
+  for (const { L } of top) {
+    const f = Math.max(0, L), t = Math.min(p.length, L + q.length), m = t - f;
+    if (m < rate) continue; // 1秒も重ならない所は、当てにならない
+    let mp = 0, mq = 0, pq = 0, pp = 0, qq = 0;
+    for (let i = f; i < t; i++) { mp += p[i]; mq += q[i - L]; }
+    mp /= m; mq /= m;
+    for (let i = f; i < t; i++) { const x = p[i] - mp, y = q[i - L] - mq; pq += x * y; pp += x * x; qq += y * y; }
+    const sure = (pq / (Math.sqrt(pp * qq) || 1e9)) * Math.sqrt(m / rate);
+    if (sure > best.sure) best = { lag: L, sure };
+  }
+  return best;
 }
 /** 音の大きさの並びを、強弱の変わり方だけ残した形にする */
 export function shapeOf(lv) {

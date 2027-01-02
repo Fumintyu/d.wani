@@ -1,7 +1,7 @@
 // 「いま何が、画面のどこに映るか」の計算。描画にも、プレビュー上のつまみにも、素材の先読みにも使う。
 
 import { evaluate } from './anim.js';
-import { seqOf, srcAt } from './model.js';
+import { camOf, seqOf, srcAt } from './model.js';
 import { endOf, transSpan } from './ops.js';
 import { layout } from './text.js';
 import { exact, toFrame } from './time.js';
@@ -29,11 +29,14 @@ export function mattesOf(s, c) {
   for (const e of c.fx || []) { if (e.type !== 'matte' || e.on === false) continue; const t = s.tracks.find((x) => x.id === e.p.track); if (t?.type === 'v' && !t.off && !t.clips.includes(c)) out.push({ id: t.id, by: +e.p.by || 0, inv: !!e.p.inv }); }
   return out;
 }
-/** f コマ目に映るものを、奥から順に並べる。切り抜く形に使っていて、それ自体は映さないものには matte の印がつく */
-export function sceneAt(s, f) {
+/**
+ * f コマ目に映るものを、奥から順に並べる。切り抜く形に使っていて、それ自体は映さないものには matte の印がつく。
+ * only … そのトラックだけを映すとき（カメラの束）の、トラックの id
+ */
+export function sceneAt(s, f, only = null) {
   const out = [];
-  for (const t of s.tracks) { if (t.type !== 'v' || t.off) continue; const e = shownAt(t, f); if (e) out.push(e); }
-  for (const e of out) for (const c of [e.c, e.a, e.b]) if (c) for (const m of mattesOf(s, c)) { const q = out.find((x) => x.t.id === m.id); if (q) q.matte = true; }
+  for (const t of s.tracks) { if (t.type !== 'v' || (only ? t.id !== only : t.off)) continue; const e = shownAt(t, f); if (e) out.push(e); }
+  for (let i = 0; i < out.length; i++) for (const c of [out[i].c, out[i].a, out[i].b]) if (c) for (const m of mattesOf(s, c)) { let q = out.find((x) => x.t.id === m.id); if (!q && only && (q = shownAt(s.tracks.find((t) => t.id === m.id), f))) out.push(q); if (q) q.matte = true; }
   return out;
 }
 /** f コマ目の字幕 */
@@ -89,13 +92,21 @@ export function needed(seq, c, size, s) {
  * f コマ目に必要な素材をすべて挙げる。入れ子の中も見る。
  * add({ c, key, sec, seq, f }) … key は「どこで使うか」を表す名前で、同じ場所ならコマが進んでも変わらない
  */
-export function gather(p, s, f, add, path = '') {
+export function gather(p, s, f, add, path = '', only = null) {
   const one = (c, at) => {
-    if (c.kind === 'seq') { const q = seqOf(p, c.seq); if (q && path.length < 200) gather(p, q, innerFrame(c, s, at, q), add, `${path}${c.id}/`); return; }
+    if (c.kind === 'seq') { const q = seqOf(p, c.seq); if (q && path.length < 200) gather(p, q, innerFrame(c, s, at, q), add, innerPath(s, c, path), camOf(q, c)); return; }
     if (c.media) add({ c, key: path + c.id, seq: s, f: at });
     if (tweened(c)) add({ c, key: `${path}${c.id}+`, seq: s, f: at, next: true });
   };
-  for (const e of sceneAt(s, f)) if (e.c) one(e.c, f); else { if (e.a) one(e.a, f); if (e.b) one(e.b, f); }
+  for (const e of sceneAt(s, f, only)) if (e.c) one(e.c, f); else { if (e.a) one(e.a, f); if (e.b) one(e.b, f); }
 }
 /** 入れ子のシーケンスの、中でのコマ数 */
 export const innerFrame = (c, s, f, q) => Math.max(0, toFrame(sourceTime(c, s, f), q.fps));
+/**
+ * 入れ子の中の部品につける名前の、頭の部分。カメラの束は、切り分けても時刻の合わせ方が同じなら同じ名前にする。
+ * こうすると、カメラを切りかえた所でも、読んでいる途中の映像をそのまま使い続けられる
+ */
+export function innerPath(s, c, path) {
+  if (!c.cam || c.speed !== 1 || c.rev || c.ramp?.length || c.fx?.some((x) => x.type === 'ptime' && x.on !== false)) return `${path}${c.id}/`;
+  return `${path}~${c.seq}:${Math.round((c.f - c.in * exact(s.fps)) * 8)}/`;
+}

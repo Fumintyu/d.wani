@@ -4,7 +4,8 @@ import { EASES } from './anim.js';
 import { AFX_PRESETS, AFX, AFX_CATS } from './dsp.js';
 import { FX, FX_CATS } from './fx.js';
 import { showKey } from './keys.js';
-import { isVisual, lengthOf } from './model.js';
+import { camOf, isVisual, lengthOf, seqOf } from './model.js';
+import { camsOf } from './multi.js';
 import * as O from './ops.js';
 import { LABELS } from './presets.js';
 import { prefs } from './store.js';
@@ -140,8 +141,14 @@ export function makeCmds(A) {
     ['tcTc', '時間：時:分:秒:コマ', null, () => pref('tc', 'tc'), { check: () => prefs.tc === 'tc' }], ['tcSec', '時間：分:秒.小数', null, () => pref('tc', 'sec'), { check: () => prefs.tc === 'sec' }], ['tcFr', '時間：コマ数', null, () => pref('tc', 'frame'), { check: () => prefs.tc === 'frame' }],
     ...[['all', '並べる'], ['head', '両端だけ'], ['none', 'なし']].map(([v, n]) => ['th-' + v, `クリップの絵：${n}`, null, () => pref('thumbs', v), { check: () => prefs.thumbs === v }]), ['waves', '音の波形', null, () => pref('waves'), { check: () => prefs.waves }], ['names', 'クリップの名前', null, () => pref('names'), { check: () => prefs.names }],
     ...[['page', 'ページごとに'], ['smooth', 'なめらかに'], ['none', '動かさない']].map(([v, n]) => ['fo-' + v, `再生中のスクロール：${n}`, null, () => pref('follow', v), { check: () => prefs.follow === v }]),
-    ...[['bin', '素材', 'Shift+1'], ['source', '素材ビューアー', 'Shift+2'], ['program', 'プレビュー', 'Shift+4'], ['props', '設定', 'Shift+5'], ['mixer', '音のミキサー', 'Shift+6'], ['effects', 'エフェクト', 'Shift+7'], ['color', 'カラー', 'Shift+8'], ['titles', '文字・図形', 'Shift+9'], ['scopes', 'スコープ'], ['caps', '字幕'], ['history', '履歴'], ['marks', 'マーカー']].map(([v, n, k]) => ['w-' + v, `パネル：${n}`, k || null, () => A.emit('open', v)]),
+    ...[['bin', '素材', 'Shift+1'], ['source', '素材ビューアー', 'Shift+2'], ['program', 'プレビュー', 'Shift+4'], ['props', '設定', 'Shift+5'], ['mixer', '音のミキサー', 'Shift+6'], ['effects', 'エフェクト', 'Shift+7'], ['color', 'カラー', 'Shift+8'], ['titles', '文字・図形', 'Shift+9'], ['cams', 'カメラの切りかえ', 'Shift+3'], ['scopes', 'スコープ'], ['caps', '字幕'], ['history', '履歴'], ['marks', 'マーカー']].map(([v, n, k]) => ['w-' + v, `パネル：${n}`, k || null, () => A.emit('open', v)]),
     ['resetWs', '画面の並びを元に戻す', null, () => A.emit('resetws')], ['prefs', '環境設定…', 'Ctrl+,', () => A.emit('prefs'), { icon: 'gear' }],
+  ]);
+  add('カメラ', [
+    ['multicam', 'カメラの束を作る（切りかえ編集）…', null, () => A.emit('multicam'), { icon: 'cams', on: () => [...store.medias.values()].filter((m) => m.kind === 'video').length > 1 || store.sel.size > 1 }],
+    ['flatcam', 'カメラの束をばらす', null, () => A.flatCam(), { icon: 'flat', on: () => store.clips.some((c) => c.cam) || !!A.cam }],
+    ...Array.from({ length: 9 }, (_, i) => [`cam-${i + 1}`, `カメラ${i + 1}に切りかえる`, String(i + 1), () => A.camTo(i), { on: () => !!A.cam }]),
+    ...Array.from({ length: 9 }, (_, i) => [`camcut-${i + 1}`, `ここで切って、後ろをカメラ${i + 1}にする`, `Alt+${i + 1}`, () => A.camTo(i, { cut: true }), { on: () => !!A.cam }]),
   ]);
   add('道具', TOOLS.map((t) => ['tool-' + t.id, t.name, t.id === 'a' ? 'A' : t.id.toUpperCase(), () => A.setTool(t.id), { icon: t.icon, check: () => A.tool === t.id }]));
   add('ヘルプ', [['help', '使い方', null, () => A.emit('help'), { icon: 'info' }]]);
@@ -167,9 +174,9 @@ export const BAR = [
   ['ファイル', ['home', null, 'import', 'rec', 'cam', 'capsin', null, 'save', 'versions', 'name', null, 'export', 'still', 'capsout', 'pack', 'xml']],
   ['編集', ['undo', 'redo', null, 'cut', 'copy', 'paste', 'pasteIns', 'pasteAttr', 'dup', null, 'del', 'rdel', null, 'all', 'after', 'none', null, 'find', 'keys', 'prefs']],
   ['クリップ', (A) => ['speed', 'rev', 'freeze', null, { text: 'エフェクト', icon: 'fx', sub: fxMenu(A) }, { text: 'トランジション', icon: 'trans', sub: transMenu(A) }, 'matte', 'pasteAttr', 'clearFx', null, 'gain', 'norm', 'detach', null, { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, null, 'link', 'group', 'ungroup', 'nest', 'off', null, 'rename', 'replace', 'reveal', 'match']],
-  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'seqSet', null, 'addV', 'addA', 'addC', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
+  ['シーケンス', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', null, 'trans', 'atrans', 'btrans', null, 'lift', 'extract', 'gap', 'gaps', null, 'newSeq', 'seqSet', null, 'multicam', 'flatcam', null, 'addV', 'addA', 'addC', null, 'snap', 'linked', 'magnet', null, 'fit', 'zin', 'zout', 'tall', 'short']],
   ['追加', ['text', 'black', 'color', 'adjust', null, 'rec', 'cam']],
-  ['自動', ['silence', 'scenes', 'beats', null, 'autocap', 'duck', 'syncA', null, 'track', 'stab', 'reframe', null, 'proxy']],
+  ['自動', ['silence', 'scenes', 'beats', null, 'autocap', 'duck', 'syncA', 'multicam', null, 'track', 'stab', 'reframe', null, 'proxy']],
   ['マーカー', ['in', 'out', 'markClip', 'clearIO', 'goIn', 'goOut', null, 'marker', 'nextM', 'prevM', 'clearM', null, 'chapters']],
   ['表示', (A) => ['full', 'max', null, 'safe', 'guides', 'alpha', null, { text: '時間の表し方', icon: 'clock', sub: ['tcTc', 'tcSec', 'tcFr'] }, { text: 'タイムライン', icon: 'film', sub: ['th-all', 'th-head', 'th-none', null, 'waves', 'names', null, 'fo-page', 'fo-smooth', 'fo-none'] }, 'loop', 'scrub', null, { text: 'パネル', icon: 'grid', sub: A.cmds.filter((c) => c.id.startsWith('w-')).map((c) => c.id) }, 'resetWs']],
   ['ヘルプ', ['help', 'find', 'keys']],
@@ -181,7 +188,7 @@ const transMenu = (A) => TRANS_CATS.map((cat) => ({ text: cat, sub: TRANS.filter
 export function contextMenu(A, kind, e, data = {}) {
   const { store } = A, at = { x: e.clientX, y: e.clientY }, labels = { text: 'ラベルの色', icon: 'paint', sub: LABELS.map(([v, n]) => ({ text: n, color: v || '#555', run: () => A.setLabel(v) })) };
   const list = {
-    clip: () => { const c = store.main, two = store.sel.size > 1; return ['split', 'dup', 'copy', 'cut', 'pasteAttr', null, 'del', 'rdel', null, c.kind === 'text' && { text: '文字を打ち直す', icon: 'edit', run: () => A.emit('typing', c.id) }, (c.kind === 'seq' || c.seq) && { text: '中を開いて編集する', icon: 'nest', run: () => store.enter(c.seq) }, ['video', 'audio', 'seq'].includes(c.kind) && 'speed', c.kind === 'video' && 'freeze', { text: 'エフェクト', icon: 'fx', sub: () => menuOf(A, fxMenu(A)) }, 'trans', isVisual(c) && c.kind !== 'adjust' && 'matte', null, isVisual(c) && { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, store.clips.some((x) => x.kind === 'audio') && 'gain', store.clips.some((x) => isVisual(x) && x.link) && 'detach', null, 'link', two && 'group', c.grp && 'ungroup', 'nest', 'off', null, labels, 'rename', c.media && 'replace', c.media && 'reveal'].filter((x) => x !== false && x !== undefined && x !== ''); },
+    clip: () => { const c = store.main, two = store.sel.size > 1; return ['split', 'dup', 'copy', 'cut', 'pasteAttr', null, 'del', 'rdel', null, c.kind === 'text' && { text: '文字を打ち直す', icon: 'edit', run: () => A.emit('typing', c.id) }, (c.kind === 'seq' || c.seq) && { text: '中を開いて編集する', icon: 'nest', run: () => store.enter(c.seq) }, c.kind === 'seq' && c.cam && { text: 'カメラ', icon: 'cams', sub: camsOf(seqOf(A.p, c.seq)).map((x) => ({ text: `${x.no}．${x.name}`, check: x.id === camOf(seqOf(A.p, c.seq), c), run: () => A.setCam(x.id) })) }, c.cam && 'flatcam', ['video', 'audio', 'seq'].includes(c.kind) && 'speed', c.kind === 'video' && 'freeze', { text: 'エフェクト', icon: 'fx', sub: () => menuOf(A, fxMenu(A)) }, 'trans', isVisual(c) && c.kind !== 'adjust' && 'matte', null, isVisual(c) && { text: '画面の中の位置', icon: 'place', sub: ['fitW', 'fitC', 'center', null, 'rotR', 'flipH', 'flipV'] }, store.clips.some((x) => x.kind === 'audio') && 'gain', store.clips.some((x) => isVisual(x) && x.link) && 'detach', null, 'link', two && 'group', c.grp && 'ungroup', 'nest', 'off', null, labels, 'rename', c.media && 'replace', c.media && 'reveal'].filter((x) => x !== false && x !== undefined && x !== ''); },
     gap: () => [{ text: 'すき間を詰める', run: () => A.closeGap() }, 'gaps', null, 'paste'],
     timeline: () => ['paste', null, 'text', 'adjust', null, 'addV', 'addA', 'addC', null, 'snap', 'fit'],
     trans: () => { const { pick } = store, hit = O.find(A.s, pick.id), isA = hit?.t.type === 'a'; return [isA ? { text: '種類', sub: [['power', 'なめらか'], ['gain', '一定の変化'], ['exp', '急な変化']].map(([v, n]) => ({ text: n, check: hit.c[pick.side].type === v, run: () => A.edit('音のトランジション', (q) => { O.find(q, pick.id).c[pick.side].type = v; }) })) } : { text: '別の種類に変える', icon: 'trans', sub: TRANS_CATS.map((cat) => ({ text: cat, sub: TRANS.filter((x) => x.cat === cat).map((x) => ({ text: x.name, run: () => A.swapTrans(x.id) })) })) }, null, { text: 'トランジションを消す', icon: 'trash', danger: true, run: () => A.del() }]; },

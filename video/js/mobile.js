@@ -3,6 +3,7 @@
 
 import { delKey, EASES, isAnimated, keyAt, setKey, valueAt } from './anim.js';
 import { Bin } from './bin.js';
+import { CamPanel } from './cams.js';
 import { CaptionPanel } from './caps.js';
 import { BAR, contextMenu, menuOf } from './cmds.js';
 import { ColorPanel } from './color.js';
@@ -33,7 +34,7 @@ const SHEETS = {
   speed: { name: '速さ', only: ['speed'], need: (l) => l.some((c) => 'speed' in c) }, sound: { name: '音量', only: ['sound'], need: snd }, afx: { name: '音声エフェクト', only: ['afx'], need: snd }, move: { name: '出入りの動き', only: ['move'], need: vis },
   text: { name: '文字', only: ['text'], need: (l) => l.some((c) => c.kind === 'text') }, shape: { name: '図形', only: ['shape'], need: (l) => l.some((c) => c.kind === 'shape') }, fill: { name: '色', only: ['color'], need: (l) => l.some((c) => c.kind === 'color') },
   seq: { name: '画面の形', only: ['seq'] }, props: { name: '設定' },
-  bin: { name: '素材' }, source: { name: '使う範囲を決める' }, effects: { name: 'エフェクト' }, titles: { name: '文字・スタンプ' }, caps: { name: '字幕' }, color: { name: '色を直す', need: look }, mixer: { name: 'ミキサー' }, scopes: { name: 'スコープ' }, history: { name: '記録' }, marks: { name: 'マーカー' },
+  bin: { name: '素材' }, source: { name: '使う範囲を決める' }, effects: { name: 'エフェクト' }, titles: { name: '文字・スタンプ' }, caps: { name: '字幕' }, color: { name: '色を直す', need: look }, cams: { name: 'カメラ' }, mixer: { name: 'ミキサー' }, scopes: { name: 'スコープ' }, history: { name: '記録' }, marks: { name: 'マーカー' },
 };
 
 export class Mobile {
@@ -129,7 +130,7 @@ export class Mobile {
     if (pick?.kind === 'mark') return [back(() => store.choose(null)), go('props', 'edit', '名前・色'), t('goIn', 'ここへ移動', () => A.player.seek(A.s.marks.find((m) => m.id === pick.id)?.f ?? A.f)), cmd('del', 'trash', '消す')];
     if (pick?.kind === 'gap') return [back(() => store.choose(null)), t('ripple', 'すき間を詰める', () => A.closeGap()), cmd('gaps', 'repeat', '全部詰める'), cmd('paste', 'copy', '貼りつけ')];
     if (pick?.kind === 'edge') return [back(() => store.choose(null)), t('trans', '切りかえ', () => this.open('effects', { tab: 't' })), ...[-5, -1, 1, 5].map((d) => t(d < 0 ? 'prevF' : 'nextF', `${d > 0 ? '+' : ''}${d}コマ`, () => A.trimBy(d))), go('props', 'tune', '動かし方')];
-    if (!c) return [go('bin', 'folder', '素材'), t('music', '音', (b) => this.#sounds(b)), go('titles', 'text', '文字', { tab: 't' }), go('caps', 'cc', '字幕'), go('titles', 'smile', 'スタンプ', { tab: 'e' }), go('titles', 'shape', '図形', { tab: 'g' }), go('effects', 'fx', 'エフェクト', { tab: 'v' }), go('color', 'palette', '色'), go('seq', 'ratio', '画面の形'), cmd('rec', 'mic', '録音'), t('sparkle', '自動', (b) => openMenu(menuOf(A, BAR.find((x) => x[0] === '自動')[1]), b, { title: '自動でやってもらう' })), cmd('adjust', 'adjust', '調整レイヤー'), go('mixer', 'volume', 'ミキサー'), go('marks', 'marker', 'マーカー'), go('history', 'history', '記録'), go('scopes', 'graph', 'スコープ'), t('check', 'いくつも選ぶ', () => this.#multi(true)), menu('timeline')];
+    if (!c) return [A.cam && go('cams', 'cams', 'カメラ'), go('bin', 'folder', '素材'), t('music', '音', (b) => this.#sounds(b)), go('titles', 'text', '文字', { tab: 't' }), go('caps', 'cc', '字幕'), go('titles', 'smile', 'スタンプ', { tab: 'e' }), go('titles', 'shape', '図形', { tab: 'g' }), go('effects', 'fx', 'エフェクト', { tab: 'v' }), go('color', 'palette', '色'), go('seq', 'ratio', '画面の形'), cmd('rec', 'mic', '録音'), t('sparkle', '自動', (b) => openMenu(menuOf(A, BAR.find((x) => x[0] === '自動')[1]), b, { title: '自動でやってもらう' })), cmd('adjust', 'adjust', '調整レイヤー'), go('mixer', 'volume', 'ミキサー'), go('marks', 'marker', 'マーカー'), go('history', 'history', '記録'), go('scopes', 'graph', 'スコープ'), t('check', 'いくつも選ぶ', () => this.#multi(true)), menu('timeline')];
     const main = O.tracksOf(A.s, 'v')[0], onMain = main.clips.some((x) => x.id === c.id), key = this.#at().on && t('fade', '進み方', (b) => openMenu(EASES.map((x) => ({ text: x.name, run: () => this.#ease(x.e) })), b, { title: '次のキーフレームまでの進み方' })), cut = [cmd('split', 'split', '分割'), cmd('del', 'trash', '消す')], sides = [cmd('trimIn', 'cutL', '前を削る'), cmd('trimOut', 'cutR', '後ろを削る')], layer = onMain ? t('layerUp', '上に重ねる', () => toOver(A)) : ['video', 'image', 'seq', 'color'].includes(c.kind) && t('layerDown', '本編に入れる', () => toMain(A)), fx = t('fx', 'エフェクト', () => this.open(c.fx?.length ? 'fx' : 'effects', { tab: 'v' }));
     switch (c.kind) {
       case 'cap': return [back(), t('edit', '文字を直す', () => { this.open('caps'); A.emit('caption', c.id); }), ...cut, t('style', '見た目', () => { this.open('caps'); A.caps.looks(true); }), cmd('dup', 'dup', '複製'), cmd('copy', 'copy', 'コピー'), menu('clip')];
@@ -139,7 +140,7 @@ export class Mobile {
       case 'shape': return [back(), go('shape', 'shape', '図形'), go('move', 'anim', '動き'), go('motion', 'place', '配置'), ...cut, cmd('dup', 'dup', '複製'), fx, cmd('matte', 'matte', '映像を切り抜く'), go('opacity', 'blend', '重ね方・マスク'), key, menu('clip')];
       default: {
         const timed = 'speed' in c && c.kind !== 'image', sound = snd(store.clips);
-        return [back(), ...cut, c.kind === 'color' && go('fill', 'paint', '色を変える'), timed && go('speed', 'speed', '速さ'), sound && go('sound', 'volume', '音量'), ...sides, go('motion', 'place', '配置'), go('crop', 'crop', '切り抜き'), go('color', 'palette', '色'), fx, go('move', 'anim', '動き'), onMain && t('trans', '切りかえ', () => this.open('effects', { tab: 't' })), go('opacity', 'blend', '重ね方・マスク'), layer, cmd('dup', 'dup', '複製'), c.media && cmd('replace', 'swap', '入れかえ'), timed && cmd('rev', 'undo', '逆再生'), c.kind === 'video' && cmd('freeze', 'camera', '静止画'), c.kind === 'video' && cmd('stab', 'stab', '手ぶれ'), c.kind !== 'color' && cmd('track', 'track', '追いかける'), sound && go('afx', 'eq', '音を整える'), sound && cmd('link', 'detach', '音を分ける'), key, menu('clip')];
+        return [back(), c.cam && go('cams', 'cams', 'カメラ'), ...cut, c.kind === 'color' && go('fill', 'paint', '色を変える'), timed && go('speed', 'speed', '速さ'), sound && go('sound', 'volume', '音量'), ...sides, go('motion', 'place', '配置'), go('crop', 'crop', '切り抜き'), go('color', 'palette', '色'), fx, go('move', 'anim', '動き'), onMain && t('trans', '切りかえ', () => this.open('effects', { tab: 't' })), go('opacity', 'blend', '重ね方・マスク'), layer, cmd('dup', 'dup', '複製'), c.media && cmd('replace', 'swap', '入れかえ'), timed && cmd('rev', 'undo', '逆再生'), c.kind === 'video' && cmd('freeze', 'camera', '静止画'), c.kind === 'video' && cmd('stab', 'stab', '手ぶれ'), c.kind !== 'color' && cmd('track', 'track', '追いかける'), sound && go('afx', 'eq', '音を整える'), sound && cmd('link', 'detach', '音を分ける'), key, menu('clip')];
       }
     }
   }
@@ -163,7 +164,7 @@ export class Mobile {
 
   #back = null;
   #panel(id) {
-    const { A } = this, make = { bin: () => A.bin, caps: () => A.caps, source: () => this.#source(), effects: () => effectsPanel(A), titles: () => titlesPanel(A), history: () => new HistoryPanel(A), marks: () => new MarksPanel(A), color: () => new ColorPanel(A), mixer: () => new MixerPanel(A), scopes: () => new Scopes(A) }[id];
+    const { A } = this, make = { bin: () => A.bin, caps: () => A.caps, source: () => this.#source(), effects: () => effectsPanel(A), titles: () => titlesPanel(A), history: () => new HistoryPanel(A), marks: () => new MarksPanel(A), color: () => new ColorPanel(A), cams: () => new CamPanel(A), mixer: () => new MixerPanel(A), scopes: () => new Scopes(A) }[id];
     if (!make) return this.props;
     if (!this.#panels.has(id)) this.#panels.set(id, make());
     return this.#panels.get(id);
@@ -175,7 +176,7 @@ export class Mobile {
     if (!def) { this.close(); return; } // タイムラインやプレビューは、板を閉じれば見える
     if (def.need && !def.need(store.clips)) { if (!store.sel.size) A.selectAt(); if (!def.need(store.clips)) { toast(store.sel.size ? 'このクリップには使えません。' : '先に、タイムラインのクリップを選んでください。'); return; } }
     if (id === 'effects' && !store.pick && !store.sel.size && o.tab !== 't') A.selectAt();
-    if (A.player.playing && id !== 'mixer' && id !== 'scopes') A.player.pause();
+    if (A.player.playing && !['mixer', 'scopes', 'cams'].includes(id)) A.player.pause();
     const again = this.sheet === id, p = this.#panel(id), first = !this.sheet;
     if (!again) {
       if (first) this.rest = this.low.offsetHeight;

@@ -7,9 +7,9 @@ import { Gpu, SHARP } from './gpu.js';
 import { between } from './flow.js';
 import { applyFx, blur, fxDefaults, fxOf } from './fx.js';
 import { Grader } from './grade.js';
-import { seqOf, srcAt } from './model.js';
+import { camOf, seqOf, srcAt } from './model.js';
 import { charMotion, wholeMotion } from './motion.js';
-import { baseOf, captionsAt, fitted, frameOf, innerFrame, matrixOf, mattesOf, sceneAt, stateAt, tweened } from './scene.js';
+import { baseOf, captionsAt, fitted, frameOf, innerFrame, innerPath, matrixOf, mattesOf, sceneAt, stateAt, tweened } from './scene.js';
 import { pathInto, shapeSprite } from './shape.js';
 import { stabAt } from './stab.js';
 import { gradient, textSprite } from './text.js';
@@ -112,8 +112,8 @@ export class Renderer {
     for (const [k, v] of this.#paths) if (this.#tick - v.used > 90) { this.#g.drop(v.t); this.#paths.delete(k); }
   }
 
-  #frame(x, s, f, W, H, path) {
-    const g = this.#g, list = sceneAt(s, f), was = x.at;
+  #frame(x, s, f, W, H, path, only = null) {
+    const g = this.#g, list = sceneAt(s, f, only), was = x.at;
     x.at = { list, mattes: new Map(), busy: new Set() };
     let acc = g.clear(g.target(W, H));
     for (const e of list) if (!e.matte && (!x.only || x.only(e, path))) acc = this.#entry(x, s, e, f, acc, path);
@@ -226,8 +226,8 @@ export class Renderer {
         const q = seqOf(x.p, raw.seq);
         if (!q || path.length > 200) return null;
         const b = fitted(s, c, q), z = clamp((b.w / q.w) * k * big, 0.05, 2), W = clamp(Math.round(q.w * z), 16, 4096), H = Math.max(1, Math.round((W * q.h) / q.w));
-        const t = this.#frame(x, q, innerFrame(raw, s, f, q), W, H, `${path}${raw.id}/`);
-        this.#captions(x, q, innerFrame(raw, s, f, q), t);
+        const cam = camOf(q, raw), t = this.#frame(x, q, innerFrame(raw, s, f, q), W, H, innerPath(s, raw, path), cam);
+        if (!cam) this.#captions(x, q, innerFrame(raw, s, f, q), t);
         return { ...full, t, own: true, w: t.w, h: t.h, bw: b.w, bh: b.h, U: (t.w / b.w) * base, solid: false };
       }
       case 'color': {

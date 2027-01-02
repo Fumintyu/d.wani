@@ -4,7 +4,8 @@
 import { isAnimated, keyAt, sample, setKey, valueAt } from './anim.js';
 import { colorOf, KIND_NAME } from './app.js';
 import { icon } from './icons.js';
-import { isVisual, lengthOf, seqOf, srcAt, TRACK_H, typeOf } from './model.js';
+import { camOf, isVisual, lengthOf, seqOf, srcAt, TRACK_H, typeOf } from './model.js';
+import { camsOf } from './multi.js';
 import * as O from './ops.js';
 import { quickPic } from './quick.js';
 import { innerFrame } from './scene.js';
@@ -40,11 +41,14 @@ export function peakOf(A, c, s, ch, u0, u1, depth = 0) {
   if (c.media) { const m = A.store.medias.get(c.media); return m?.peaks ? m.peaks.max(ch, Math.max(0, a), b) : 0; }
   const q = c.seq && depth < 4 && seqOf(A.p, c.seq);
   if (!q) return 0;
-  const fps = exact(q.fps), f0 = a * fps, f1 = Math.max(b * fps, f0 + 0.01);
+  const fps = exact(q.fps), f0 = a * fps, f1 = Math.max(b * fps, f0 + 0.01), only = camOf(q, c);
   let v = 0;
-  for (const t of q.tracks) { if (t.type !== 'a' || t.off) continue; for (const x of t.clips) { if (x.off || x.f >= f1 || O.endOf(x) <= f0) continue; const l = Math.max(0, (f0 - x.f) / fps), r = Math.min(x.n, f1 - x.f) / fps; v += peakOf(A, x, q, ch, l, r, depth + 1) * db(valueAt(x, 'vol', Math.round(l * fps) + x.z) + t.vol); } }
+  for (const t of q.tracks) { if (t.type !== 'a' || (only ? t.id !== only : t.off)) continue; for (const x of t.clips) { if (x.off || x.f >= f1 || O.endOf(x) <= f0) continue; const l = Math.max(0, (f0 - x.f) / fps), r = Math.min(x.n, f1 - x.f) / fps; v += peakOf(A, x, q, ch, l, r, depth + 1) * db(valueAt(x, 'vol', Math.round(l * fps) + x.z) + t.vol); } }
   return Math.min(1, v);
 }
+
+/** カメラの番号につける色 */
+const CAM_COLOR = ['#8fd8a8', '#ffc46b', '#9cc7ff', '#ff9d8f', '#cfb4ff', '#f4e06a', '#7fe0dd', '#ffb1da', '#c9d38c'];
 
 export class Timeline {
   z = 4; x = 0; y = 0; rows = []; hover = null; snapAt = null; _cv; _top; _ru; _W = 0; _H = 0; _drag = null; _ghost = null; _space = false; _touches = new Map(); _pinch = null;
@@ -180,7 +184,7 @@ export class Timeline {
       const b = (k, ic, label, run) => h('button', { type: 'button', class: 'tb', 'data-b': k, 'data-tip': label, 'aria-label': label, html: icon(ic), onclick: (e) => run(e) });
       const all = (fn, e) => A.edit('トラックの設定', (q) => { const x = q.tracks.find((y) => y.id === t.id); for (const y of e.shiftKey ? q.tracks.filter((z) => z.type === t.type) : [x]) fn(y, x); }, { settle: false });
       const flip = (k) => (e) => { const now = this.s.tracks.find((y) => y.id === t.id)[k]; all((y) => { y[k] = k === 'sync' ? now === false : !now; }, e); };
-      const chip = h('button', { type: 'button', class: 'chip', 'data-tip': t.type === 'c' ? '字幕トラック' : '素材を置く先にする（ダブルクリックで名前を変える）', ondblclick: () => this._renameTrack(t.id), onclick: () => A.edit('置く先のトラック', (q) => { if (t.type === 'v') q.tv = t.id; if (t.type === 'a') q.ta = t.id; }, { settle: false }) }, t.type === 'c' ? 'C' : t.name.slice(0, 3));
+      const chip = h('button', { type: 'button', class: 'chip', 'data-tip': t.type === 'c' ? '字幕トラック' : '素材を置く先にする（ダブルクリックで名前を変える）', ondblclick: () => this._renameTrack(t.id), onclick: () => A.edit('置く先のトラック', (q) => { if (t.type === 'v') q.tv = t.id; if (t.type === 'a') q.ta = t.id; }, { settle: false }) }, t.type === 'c' ? 'C' : t.name.length > 3 ? `${t.type === 'v' ? 'V' : 'A'}${O.tracksOf(A.s, t.type).indexOf(t) + 1}` : t.name);
       const grip = h('div', { class: 'grip', 'data-tip': 'ドラッグで高さを変える' });
       const el = h('div', { class: `th th-${t.type}${t.type !== 'c' && t.name.length < 4 ? ' same' : ''}` }, chip, h('div', { class: 'th-b' }, b('lock', 'unlock', 'ロック（Shiftで全部）', flip('lock')), t.type !== 'c' && b('sync', 'sync', '挿入やリップルで一緒に動かす', flip('sync')), t.type === 'a' ? [b('mute', 'mute', 'ミュート', flip('off')), b('solo', 'star', 'ソロ（これだけ聞く）', flip('solo'))] : b('eye', 'eye', '表示・非表示', flip('off'))), h('span', { class: 'th-name', ondblclick: () => this._renameTrack(t.id) }, t.name), t.type === 'a' && h('i', { class: 'th-m' }, h('b', null), h('b', null)), grip);
       if (t.type === 'a') { el.querySelector('[data-b=mute]').textContent = 'M'; el.querySelector('[data-b=solo]').textContent = 'S'; }
@@ -272,7 +276,9 @@ export class Timeline {
       if (prefs.fxBadge && live && H >= 24) badge('fx', k.k && Object.keys(k.k).length ? '#ffd94a' : '#cfc2f2');
       if (k.kind !== 'cap' && 'speed' in k && (k.speed !== 1 || k.rev || k.ramp) && k.speed > 0) badge(`${k.rev ? '-' : ''}${k.ramp ? '可変' : Math.round(k.speed * 1000) / 10 + '%'}`, '#9fe3c0');
       if (k.link) { const d = this._off(k); if (d) badge(`${d > 0 ? '+' : ''}${d}`, '#ff6a5c', '#fff'); }
-      if ((prefs.names && !(slim && pic && !gone)) || k.kind === 'text' || k.kind === 'cap') { const name = k.kind === 'text' ? (k.t.s || '').replace(/\n/g, ' ') : k.kind === 'cap' ? k.s.replace(/\n/g, ' ') : k.name || KIND_NAME[k.kind]; c.fillStyle = gone ? '#ffd6d2' : 'rgba(255,255,255,.94)'; c.save(); c.beginPath(); c.rect(tx - 2, y, Math.max(0, end - tx + 2), H); c.clip(); c.fillText(gone ? `素材が見つかりません：${name}` : name, tx, ty); c.restore(); }
+      const cam = k.kind === 'seq' && k.cam && !gone ? camsOf(seqOf(A.p, k.seq)).find((x) => x.id === camOf(seqOf(A.p, k.seq), k)) : null;
+      if (cam) badge(String(cam.no), CAM_COLOR[(cam.no - 1) % CAM_COLOR.length]);
+      if ((prefs.names && !(slim && pic && !gone)) || k.kind === 'text' || k.kind === 'cap') { const name = k.kind === 'text' ? (k.t.s || '').replace(/\n/g, ' ') : k.kind === 'cap' ? k.s.replace(/\n/g, ' ') : cam?.name || k.name || KIND_NAME[k.kind]; c.fillStyle = gone ? '#ffd6d2' : 'rgba(255,255,255,.94)'; c.save(); c.beginPath(); c.rect(tx - 2, y, Math.max(0, end - tx + 2), H); c.clip(); c.fillText(gone ? `素材が見つかりません：${name}` : name, tx, ty); c.restore(); }
     }
     c.restore();
     // ふち
@@ -298,7 +304,7 @@ export class Timeline {
 
   /** 1つにまとめたクリップは、中の映像を組み合わせた絵を並べる */
   _nested(c, k, x0, x1, y, H) {
-    const { A, s } = this, q = seqOf(A.p, k.seq), w = Math.max(12, (H * q.w) / q.h), W = this._W, put = (x, f) => quickPic(A, c, q, innerFrame(k, s, clamp(Math.round(f), k.f, O.endOf(k) - 1), q), x, y, w, H);
+    const { A, s } = this, q = seqOf(A.p, k.seq), w = Math.max(12, (H * q.w) / q.h), W = this._W, only = camOf(q, k), put = (x, f) => quickPic(A, c, q, innerFrame(k, s, clamp(Math.round(f), k.f, O.endOf(k) - 1), q), x, y, w, H, { only });
     if (prefs.thumbs === 'head') { put(x0, k.f); if (x1 - x0 > w * 2) put(x1 - w, O.endOf(k) - 1); return; }
     for (let i = Math.max(0, Math.floor(-x0 / w)); x0 + i * w < Math.min(x1, W); i++) put(x0 + i * w, k.f + (i * w + w / 2) / this.z);
   }

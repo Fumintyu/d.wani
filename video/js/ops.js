@@ -24,7 +24,7 @@ export function find(s, id) {
 export const allClips = (s) => s.tracks.flatMap((t) => t.clips);
 export const tracksOf = (s, type) => s.tracks.filter((t) => t.type === type);
 export const clipAt = (t, f) => t.clips.find((c) => c.f <= f && f < endOf(c)) || null;
-const order = (t) => { t.clips.sort((a, b) => a.f - b.f); return t; };
+export const order = (t) => { t.clips.sort((a, b) => a.f - b.f); return t; };
 const resort = (s) => s.tracks.forEach(order);
 
 /** 組になっている音声・グループの仲間も含めた id */

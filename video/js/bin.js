@@ -4,6 +4,7 @@ import { importTo, pickFiles } from './files.js';
 import { icon } from './icons.js';
 import { lengthOf, seqOf } from './model.js';
 import { LABELS } from './presets.js';
+import { setMulti } from './multi.js';
 import { quickPic } from './quick.js';
 import { prefs } from './store.js';
 import { exact, nearestFps } from './time.js';
@@ -51,7 +52,7 @@ export class Bin {
     const { A } = this, { p, store } = A, used = this.#used(), S = (c) => (c ? { label: c } : {});
     return [
       ...p.bins.map((b) => ({ id: b.id, kind: 'bin', name: b.name, up: b.up || null, ...S(b.label), at: b.at || 0, n: p.assets.filter((a) => a.bin === b.id).length + p.seqs.filter((s) => s.bin === b.id).length })),
-      ...p.seqs.map((s) => ({ id: 'seq:' + s.id, kind: 'seq', s, name: s.name, up: s.bin || null, ...S(s.label), at: 0, dur: lengthOf(s) / exact(s.fps), size: `${s.w}×${s.h}`, fps: s.fps, type: 'シーケンス', used: used.get(s.id) || 0 })),
+      ...p.seqs.map((s) => ({ id: 'seq:' + s.id, kind: 'seq', s, name: s.name, up: s.bin || null, ...S(s.label), at: 0, dur: lengthOf(s) / exact(s.fps), size: `${s.w}×${s.h}`, fps: s.fps, type: s.multi ? 'カメラの束' : 'シーケンス', used: used.get(s.id) || 0 })),
       ...p.assets.map((a) => { const m = store.medias.get(a.media); return { id: a.id, kind: 'media', a, m, name: a.name, up: a.bin || null, ...S(a.label), at: a.at, gone: !m && store.missing.has(a.media), dur: m && m.kind !== 'image' ? m.duration : 0, size: m?.w ? `${m.w}×${m.h}` : '', fps: m?.kind === 'video' ? Math.round(m.fps * 100) / 100 : '', type: m ? [m.info.video, m.info.audio].filter(Boolean).join('・') || KIND[m.kind] : '', used: used.get(a.media) || 0 }; }),
     ];
   }
@@ -213,7 +214,7 @@ export class Bin {
   #menu(x) {
     const { A } = this, l = this.picked, many = l.length > 1, it = () => this.carryItem().items, one = (o) => !many && o, usable = l.some((y) => y.kind !== 'bin' && !y.gone);
     return [
-      one(x.kind === 'bin' && { text: 'ひらく', run: () => this.go(x.id) }), one(x.kind === 'seq' && { text: 'ひらいて編集', icon: 'film', run: () => this.open(x) }), one(x.kind !== 'bin' && !x.gone && { text: '素材ビューアーで見る', icon: 'eye', run: () => A.emit('source', x.kind === 'seq' ? { seq: x.s.id } : { media: x.a.media }) }), x.kind !== 'bin' && null,
+      one(x.kind === 'bin' && { text: 'ひらく', run: () => this.go(x.id) }), one(x.kind === 'seq' && { text: 'ひらいて編集', icon: 'film', run: () => this.open(x) }), one(x.kind === 'seq' && { text: 'カメラの束として使う', icon: 'cams', check: !!x.s.multi, run: () => A.edit('カメラの束', (s, p) => { const q = seqOf(p, x.s.id); setMulti(p, q, !q.multi); }) }), l.filter((y) => y.m?.kind === 'video').length > 1 && { text: 'カメラの束を作る（切りかえ編集）…', icon: 'cams', run: () => A.run('multicam') }, one(x.kind !== 'bin' && !x.gone && { text: '素材ビューアーで見る', icon: 'eye', run: () => A.emit('source', x.kind === 'seq' ? { seq: x.s.id } : { media: x.a.media }) }), x.kind !== 'bin' && null,
       ...(usable ? [{ text: '再生位置に差しこむ', icon: 'insert', key: ',', run: () => A.put(it(), { mode: 'insert' }) }, { text: '再生位置に上書きで置く', icon: 'overwrite', key: '.', run: () => A.put(it(), { mode: 'over' }) }, { text: '最後につなげる', run: () => A.put(it(), { mode: 'end' }) }, { text: 'これで新しいシーケンスを作る', run: () => this.#seqFrom(l) }, null] : []),
       one({ text: '名前を変える…', icon: 'edit', key: 'F2', run: () => this.rename(x) }), { text: 'ラベルの色', icon: 'tag', sub: LABELS.map(([v, n]) => ({ text: n, color: v || '#555', check: (x.label || '') === v, run: () => this.#label(v) })) }, one(x.a && { text: 'メモ…', run: () => askText({ title: '素材のメモ', value: x.a.note || '', ok: '保存', blank: true }).then((v) => v !== null && A.edit('素材のメモ', (s, p) => { p.assets.find((a) => a.id === x.id).note = v; })) }), { text: 'フォルダーに移す', icon: 'folder', sub: [{ text: 'いちばん上', run: () => this.move([...this.sel], null) }, ...A.p.bins.filter((b) => !this.sel.has(b.id)).map((b) => ({ text: b.name, run: () => this.move([...this.sel], b.id) }))] }, null,
       one(x.kind !== 'bin' && { text: '使っている場所を選ぶ', icon: 'target', run: () => this.#uses(x) }), l.some((y) => y.m?.kind === 'video') && { text: l.every((y) => !y.m || y.m.proxy || y.m.kind !== 'video') ? '軽いコピーを消す' : '編集用の軽いコピーを作る', icon: 'speed', run: () => A.emit('auto', 'proxy', { ids: l.filter((y) => y.m?.kind === 'video').map((y) => y.m.id) }) }, one(x.a && { text: 'ファイルを選び直す…', icon: 'link', run: () => A.emit('relink', x.a.media) }), one(x.m && { text: '素材の情報', icon: 'info', run: () => this.info(x) }), null,

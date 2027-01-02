@@ -8,8 +8,10 @@ import { fontOf, FONTS, loadFont, localFonts, ownFonts } from './fonts.js';
 import { FX, FX_CATS, fxDefaults, fxOf } from './fx.js';
 import { icon } from './icons.js';
 import { Lane } from './lane.js';
-import { isVisual, lengthOf, seqOf, SHAPE, SIZES, srcAt, TWEENS } from './model.js';
+import { camOf, isVisual, lengthOf, seqOf, SHAPE, SIZES, srcAt, TWEENS } from './model.js';
 import { ENTER, LOOPS } from './motion.js';
+import { soundItems } from './cams.js';
+import { camsOf, setSound, soundNow } from './multi.js';
 import * as O from './ops.js';
 import { CAP_STYLES, LABELS, TEXT_STYLES } from './presets.js';
 import { BLENDS } from './render.js';
@@ -321,6 +323,15 @@ export const SECTIONS = {
   },
   afx(R) { const { A, c } = R; effects(R, 'afx', c.afx, { title: '音声エフェクト', of: afxOf, add: (b) => openMenu([{ head: 'おすすめの組み合わせ' }, ...AFX_PRESETS.slice(0, 4).map((x, i) => ({ text: x.name, run: () => A.addAfxPreset(i, [R.id]) })), { text: 'もっと見る', sub: AFX_PRESETS.slice(4).map((x, i) => ({ text: x.name, run: () => A.addAfxPreset(i + 4, [R.id]) })) }, null, ...AFX_CATS.map((cat) => ({ text: cat, sub: AFX.filter((x) => x.cat === cat).map((x) => ({ text: x.name, run: () => A.addAfx([[x.id, {}]], [R.id]) })) }))], b) }); },
   fx(R) { const { A, c } = R; effects(R, 'fx', c.fx, { title: 'エフェクト', of: fxOf, add: (b) => openMenu([...prefs.recentFx.slice(0, 4).map(fxOf).filter(Boolean).map((x) => ({ text: x.name, run: () => A.addFx(x.id, same(A, R.c)) })), null, ...FX_CATS.map((cat) => ({ text: cat, sub: FX.filter((x) => x.cat === cat).map((x) => ({ text: x.name, run: () => A.addFx(x.id, same(A, R.c)) })) }))], b) }); },
+  /** カメラの束のクリップ：どのカメラを映すか */
+  cam(R) {
+    const { A } = R, q = () => seqOf(A.p, R.c.seq);
+    R.sec('cam', 'カメラ', () => {
+      R.line('映すカメラ', select({ label: '映すカメラ', items: () => camsOf(q()).map((x) => [x.id, `${x.no}．${x.name}`]), get: () => camOf(q(), R.c), set: (v) => A.setCam(v) }), { cls: 'wide' });
+      R.line('使う音', select({ label: '使う音', items: () => soundItems(q()), get: () => soundNow(q()), set: (v) => A.edit('使う音', (s, p) => setSound(p, seqOf(p, R.c.seq), v)) }), { cls: 'wide', tip: '束の全部のクリップに効きます' });
+      R.buttons(btn('cams', '見ながら切りかえる', () => A.emit('open', 'cams'), { class: 'tiny' }), btn('nest', '束の中をひらく', () => A.store.enter(R.c.seq), { class: 'tiny' }), btn('flat', 'ばらす', () => A.run('flatcam'), { class: 'tiny' }));
+    }, { icon: 'cams' });
+  },
   /** シーケンスの設定 */
   seq(R) {
     const { A } = R, { s } = A, edit = (label, fn, tag) => A.edit(label, fn, { tag });
@@ -474,7 +485,7 @@ export class Inspector {
     if (m.media && store.missing.has(m.media)) body.append(h('div', { class: 'warn' }, h('p', null, 'この素材のファイルが見つかりません。'), btn('link', 'ファイルを選び直す', () => A.emit('relink', m.media), { class: 'go tiny' })));
     if (cap) { body.append(h('div', { class: 'btns' }, btn('cc', '字幕パネルで編集する', () => { A.emit('open', 'caps'); A.emit('caption', cap.id); }, { class: 'go' }))); return; }
     if (v) {
-      const mid = v.kind === 'text' ? ['text'] : v.kind === 'shape' ? ['shape'] : v.kind === 'color' ? ['color'] : [], time = ['video', 'seq'].includes(v.kind) ? ['speed'] : [];
+      const mid = v.kind === 'text' ? ['text'] : v.kind === 'shape' ? ['shape'] : v.kind === 'color' ? ['color'] : v.cam ? ['cam'] : [], time = ['video', 'seq'].includes(v.kind) ? ['speed'] : [];
       const R = add(v.id, ...mid, ...(v.kind === 'adjust' ? ['opacity', 'fx'] : ['motion', 'opacity', 'fx', 'crop', 'move', ...time]));
       if (v.kind === 'text') R.el.querySelector('[data-sec=text] .sec-b')?.append(styleStrip(A, R));
     }
