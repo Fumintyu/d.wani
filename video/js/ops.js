@@ -625,6 +625,22 @@ export function copySeq(s, props = {}) {
   }
   return { seq: q, tracks };
 }
+/** f0〜f1 だけを残して、頭が 0 コマ目に来るように全部ずらす */
+export function cropSeq(s, f0, f1) {
+  const locks = s.tracks.map((t) => t.lock);
+  for (const t of s.tracks) t.lock = false;
+  for (const f of [f0, f1]) razor(s, allClips(s).map((c) => c.id), f);
+  s.tracks.forEach((t, i) => {
+    const l = t.clips.filter((c) => c.f >= f0 && endOf(c) <= f1);
+    if (l[0]?.f === f0 && l[0].ti && prevOf(t, l[0])) l[0].ti = null; // 前のクリップからの切りかわりは、相手がいなくなるので外す
+    t.clips = l; t.lock = locks[i];
+    for (const c of l) c.f -= f0;
+  });
+  for (const o of [s, ...s.tracks]) for (const [path, keys] of Object.entries(o.k || {})) if (keys.length) o.k[path] = [{ t: 0, v: sample(keys, f0), e: keys.findLast((x) => x.t <= f0)?.e ?? null }, ...keys.filter((x) => x.t > f0).map((x) => ({ ...x, t: x.t - f0 }))];
+  s.marks = s.marks.filter((m) => m.f < f1 && m.f + (m.n || 0) >= f0).map((m) => { const a = Math.max(m.f, f0), b = Math.min(m.f + (m.n || 0), f1); return { ...m, f: a - f0, n: Math.max(0, b - a) }; });
+  s.in = s.out = null;
+  return s;
+}
 /** 貼りつける。組とグループの番号は振り直す */
 export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
   const ids = new Map(), fresh = (k) => { if (!k) return null; if (!ids.has(k)) ids.set(k, uid()); return ids.get(k); };

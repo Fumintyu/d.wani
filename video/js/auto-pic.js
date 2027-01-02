@@ -221,7 +221,8 @@ export async function stabilize(A, { ids = null } = {}) {
 const SHAPES = [['9:16', 'たて（9:16）', 1080, 1920], ['1:1', '正方形（1:1）', 1080, 1080], ['4:5', 'たて長（4:5）', 1080, 1350], ['16:9', '横（16:9）', 1920, 1080]];
 
 export async function reframe(A) {
-  const { store, s } = A, fps = exact(s.fps), now = s.w / s.h, items = SHAPES.filter((x) => Math.abs(x[2] / x[3] - now) > 0.02), o = { to: items[0][0], how: 'follow', sp: 1 };
+  const { store, s } = A, fps = exact(s.fps), now = s.w / s.h, items = SHAPES.filter((x) => Math.abs(x[2] / x[3] - now) > 0.02), o = { to: items[0][0], how: 'follow', sp: 1 }, io = A.range();
+  let part = io.set;
   keep('reframe', o);
   if (!items.some((x) => x[0] === o.to)) o.to = items[0][0];
   if (!O.tracksOf(s, 'v').some((t) => t.clips.length)) { toast('映像のクリップがありません。'); return; }
@@ -229,6 +230,7 @@ export async function reframe(A) {
   const go = async () => {
     save(A, 'reframe', o);
     const [, name, w, h2] = SHAPES.find((x) => x[0] === o.to), q = O.copySeq(s, { name: `${s.name}（${name.replace(/（.*/, '')}）`, w, h: h2, fixed: true }).seq, jobs = [];
+    if (part) O.cropSeq(q, io.from, io.to);
     for (const t of q.tracks) for (const c of t.clips) {
       if (!['video', 'image', 'seq'].includes(c.kind)) continue;
       const size = sizeOf(c), st = evaluate(c, c.z + (c.n >> 1));
@@ -272,6 +274,7 @@ export async function reframe(A) {
     toast(`「${q.name}」を作りました。元のシーケンスは、そのまま残っています。`, { action: { text: '元に戻る', run: () => store.enter(s.id) } });
   };
   const show = () => job.fill(h('p', { class: 'note' }, 'いまのシーケンスを写して、画面の形をかえたものを作ります。元のシーケンスは変わりません。'), line('画面の形', segment({ label: '画面の形', items: items.map((x) => [x[0], x[1]]), get: () => o.to, set: (v) => { o.to = v; } })),
+    io.set && line('範囲', segment({ label: '範囲', items: [[false, '全体'], [true, 'イン〜アウトだけ']], get: () => part, set: (v) => { part = v; } })),
     line('切り取り方', select({ label: '切り取り方', items: [['follow', '写っているものを追いかける'], ['center', 'まん中を切り取る'], ['blur', '全体を見せる（まわりはぼかし）']], get: () => o.how, set: (v) => { o.how = v; show(); } })),
     o.how === 'follow' && line('カメラの動き', segment({ label: 'カメラの動き', items: [[0, 'ゆっくり'], [1, 'ふつう'], [2, 'すばやく']], get: () => o.sp, set: (v) => { o.sp = v; } })), o.how === 'follow' && h('p', { class: 'note' }, '動き・輪郭・肌の色から、目立つものの位置を推測します。ちがう所が写ったときは、あとから「位置」のキーフレームで直せます。'),
     job.foot('作りかえる', () => { go(); return false; }, { icon: 'ratio' }));

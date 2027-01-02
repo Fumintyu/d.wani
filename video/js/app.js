@@ -557,9 +557,19 @@ export class App extends Emitter {
   dupSeq(ids = [this.s.id]) {
     const made = [];
     this.edit('シーケンスを複製', (s, p) => { for (const id of ids) { const q = seqOf(p, id), { seq } = O.copySeq(q, { name: freshName(p.seqs, `${q.name} のコピー`) }); p.seqs.splice(p.seqs.indexOf(q) + 1, 0, seq); made.push(seq.id); } });
+    return this.#tellSeq(made);
+  }
+  #tellSeq(made) {
     const names = made.map((id) => `「${seqOf(this.p, id).name}」`);
-    toast(names.length > 2 ? `シーケンスを${names.length}個、複製しました。` : `${names.join('と')}を作りました。`, { action: { text: 'ひらく', run: () => this.store.enter(made[0]) } });
+    toast(names.length > 2 ? `シーケンスを${names.length}個作りました。` : `${names.join('と')}を作りました。`, { action: { text: 'ひらく', run: () => this.store.enter(made[0]) } });
     return made;
+  }
+  /** イン〜アウト（なければ、選んでいるクリップの範囲）だけの、新しいシーケンスを作る */
+  partSeq() {
+    const io = this.range(), l = this.store.clips, [a, b] = io.set ? [io.from, io.to] : l.length ? [Math.min(...l.map((c) => c.f)), Math.max(...l.map(O.endOf))] : [0, 0], made = [];
+    if (b <= a) { toast(this.phone ? '先に、使いたいクリップを選んでください。' : '先に、使いたい範囲をイン（I）とアウト（O）で決めるか、クリップを選んでください。'); return made; }
+    this.edit('範囲を新しいシーケンスにする', (q, p) => { const { seq } = O.copySeq(q, { name: freshName(p.seqs, `${q.name} の一部`) }); p.seqs.splice(p.seqs.indexOf(q) + 1, 0, O.cropSeq(seq, a, b)); made.push(seq.id); });
+    return this.#tellSeq(made);
   }
   newSeq(props, go = true) { const q = createSeq({ name: `シーケンス ${this.p.seqs.length + 1}`, ...props }); q.fixed = true; this.edit('新しいシーケンス', (s, p) => { p.seqs.push(q); }); if (go) this.store.enter(q.id); return q.id; }
 
