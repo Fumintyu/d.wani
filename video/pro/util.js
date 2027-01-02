@@ -71,8 +71,8 @@ export class Emitter {
     this.#map.get(type).add(fn);
     return () => this.#map.get(type).delete(fn);
   }
-  emit(type, data) {
-    for (const fn of [...(this.#map.get(type) || [])]) fn(data);
+  emit(type, ...data) {
+    for (const fn of [...(this.#map.get(type) || [])]) fn(...data);
   }
 }
 

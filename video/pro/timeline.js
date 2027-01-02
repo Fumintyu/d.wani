@@ -138,11 +138,15 @@ export class Timeline {
 
   // ---- 左の見出し ----
 
-  #sig = '';
+  #sig = ''; #was = null;
   sync() {
     if (this.fresh && this.s && this.#W) this.fit(true);
     const { s } = this;
     if (!s) return;
+    // 空だったところに初めて置いたときは、置いたものがちょうどよく見える大きさにする
+    const len = lengthOf(s);
+    if (len && this.#was === 0 && this.#W) { this.z = clamp((this.#W - 40) / (len * 1.5), MIN_Z, 120 / exact(s.fps)); this.x = 0; }
+    this.#was = len;
     this.#layout();
     const sig = this.rows.map((r) => r.t.id + r.t.type + r.t.name).join() + s.id;
     if (sig !== this.#sig) { this.#sig = sig; this.#heads(); }

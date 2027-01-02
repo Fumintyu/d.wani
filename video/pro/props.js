@@ -54,6 +54,9 @@ export class Rows {
   get(path) { const { c } = this; return c ? valueAt(c, path, this.t) : undefined; }
   set(path, v, label) { this.A.setProp(path, v, { label, tag: 'p:' + this.id + path, like: this.c, ids: this.like }); }
   done = () => this.A.store.seal();
+  /** この相手だけを変える。fn には中身が渡る */
+  tweak(label, fn, tag) { this.A.tweak(label, fn, { ids: [this.id], tag }); }
+  dropFx(id, kind) { this.A.dropFx(id, kind); }
 
   /** 名前のついた1行。paths があれば、キーフレームの操作をつける */
   line(name, controls, { paths = null, def, tip, cls = '', graph = true, fmt, min, max } = {}) {
@@ -110,6 +113,18 @@ export class Rows {
     if (x.type === 'eq') return this.add(eqEditor(this, path));
     return null;
   }
+}
+
+/** クリップ以外（トラック・シーケンスなど）の設定を、同じ部品で並べる。find(s) は相手を返す関数。キーフレームは使えない */
+export class HolderRows extends Rows {
+  constructor(A, id, find) { super(A, id); this.find = find; }
+  get c() { return this.find(this.A.s) || null; }
+  get t() { return 0; }
+  get(path) { return this.c ? getAt(this.c, path) : undefined; }
+  set(path, v, label) { this.tweak(label, (x) => setAt(x, path, v), 'h:' + this.id + path); }
+  tweak(label, fn, tag) { this.A.edit(label, (q) => { const x = this.find(q); if (!x) return; const had = x.k; x.k ||= {}; fn(x); if (!had) delete x.k; }, { tag }); }
+  dropFx(id, kind) { this.tweak('エフェクトを消す', (x) => { x[kind] = x[kind].filter((e) => e.id !== id); }); }
+  line(name, controls, o = {}) { const { paths, def } = o; return super.line(name, controls, { ...o, paths: null, def: paths?.length && def !== undefined ? () => paths.forEach((p, i) => this.set(p, structuredClone(Array.isArray(def) && paths.length > 1 ? def[i] : def), name)) : undefined }); }
 }
 
 // ---- 図で変える部品 --------------------------------------------------------
@@ -367,8 +382,8 @@ function masks(R, list, path, fx) {
 }
 
 /** エフェクトの並び */
-function effects(R, kind, list, { title, of, add }) {
-  const { A } = R, ids = [R.id];
+export function effects(R, kind, list, { title, of, add }) {
+  const { A } = R;
   const plus = btn('plus', '追加', (e) => add(e.currentTarget), { class: 'tiny' });
   R.sec(kind, title, () => {
     if (!list.length) { R.note(kind === 'fx' ? '「追加」から選ぶか、エフェクトのパネルからドラッグします。' : '「追加」から選びます。', 'dim'); return; }
@@ -377,7 +392,7 @@ function effects(R, kind, list, { title, of, add }) {
       if (!def) { R.note('この版では使えないエフェクトです'); return; }
       const path = `${kind}.${e.id}`;
       const grip = h('span', { class: 'grip', html: icon('drag'), 'data-tip': 'ドラッグで順番を変える（上から順にかかります）' });
-      const more = iconBtn('menu', 'メニュー', (ev) => openMenu([{ text: '初期値に戻す', icon: 'reset', run: () => A.tweak(`${def.name}を初期値に`, (q) => { const x = q[kind].find((y) => y.id === e.id); x.p = kind === 'fx' ? fxDefaults(e.type) : Object.fromEntries(def.p.map((y) => [y.k, structuredClone(y.def)])); for (const k of Object.keys(q.k)) if (k.startsWith(path + '.p')) delete q.k[k]; }, { ids }) }, { text: '複製', icon: 'dup', run: () => A.tweak(`${def.name}を複製`, (q) => { const j = q[kind].findIndex((y) => y.id === e.id); q[kind].splice(j + 1, 0, { ...structuredClone(q[kind][j]), id: uid() }); }, { ids }) }, { text: 'コピー', icon: 'copy', run: () => { A.fxClip = { kind, list: [structuredClone(e)] }; toast('エフェクトをコピーしました。'); } }, { text: '自分の一覧に保存…', icon: 'starOn', run: () => A.emit('keepfx', { kind, list: [structuredClone(e)], name: def.name }) }, null, { text: '上へ', icon: 'up', on: i > 0, run: () => move(i, i - 1) }, { text: '下へ', icon: 'down', on: i < list.length - 1, run: () => move(i, i + 1) }, null, { text: '消す', icon: 'trash', danger: true, run: () => A.dropFx(e.id, kind) }], ev.currentTarget), { class: 'mini' });
+      const more = iconBtn('menu', 'メニュー', (ev) => openMenu([{ text: '初期値に戻す', icon: 'reset', run: () => R.tweak(`${def.name}を初期値に`, (q) => { const x = q[kind].find((y) => y.id === e.id); x.p = kind === 'fx' ? fxDefaults(e.type) : Object.fromEntries(def.p.map((y) => [y.k, structuredClone(y.def)])); for (const k of Object.keys(q.k)) if (k.startsWith(path + '.p')) delete q.k[k]; }) }, { text: '複製', icon: 'dup', run: () => R.tweak(`${def.name}を複製`, (q) => { const j = q[kind].findIndex((y) => y.id === e.id); q[kind].splice(j + 1, 0, { ...structuredClone(q[kind][j]), id: uid() }); }) }, { text: 'コピー', icon: 'copy', run: () => { A.fxClip = { kind, list: [structuredClone(e)] }; toast('エフェクトをコピーしました。'); } }, { text: '自分の一覧に保存…', icon: 'starOn', run: () => A.emit('keepfx', { kind, list: [structuredClone(e)], name: def.name }) }, null, { text: '上へ', icon: 'up', on: i > 0, run: () => move(i, i - 1) }, { text: '下へ', icon: 'down', on: i < list.length - 1, run: () => move(i, i + 1) }, null, { text: '消す', icon: 'trash', danger: true, run: () => R.dropFx(e.id, kind) }], ev.currentTarget), { class: 'mini' });
       const pts = kind === 'fx' && def.p.some((x) => x.type === 'pt');
       const el = R.sec(path, def.name, () => {
         if (e.type === 'color') R.buttons(btn('palette', 'カラーパネルで調整する', () => A.emit('open', 'color'), { class: 'tiny' }));
@@ -385,7 +400,7 @@ function effects(R, kind, list, { title, of, add }) {
         if (pts) R.buttons(btn('target', '画面の上で位置を決める', () => A.pm.setMode(A.pm.mode?.fx === e.id && !A.pm.mode.mask ? null : { id: R.id, fx: e.id }), { class: 'tiny' }));
         if (kind === 'fx') masks(R, e.mask, `${path}.mask`, e.id);
         if (['comp', 'limit', 'gate', 'level'].includes(e.type)) { const m = h('div', { class: 'grbar' }, h('small', null, 'おさえている量'), h('i', null)); m.sync = () => {}; m.dataset.gr = e.id; R.add(m, null); }
-      }, { toggle: check({ label: `${def.name}を使う`, get: () => getAt(R.c || {}, path + '.on') !== false, set: (v) => A.tweak(v ? `${def.name}を使う` : `${def.name}を止める`, (q) => setAt(q, path + '.on', v), { ids }) }), right: [more, iconBtn('trash', `${def.name}を消す`, () => A.dropFx(e.id, kind), { class: 'mini' })] });
+      }, { toggle: check({ label: `${def.name}を使う`, get: () => getAt(R.c || {}, path + '.on') !== false, set: (v) => R.tweak(v ? `${def.name}を使う` : `${def.name}を止める`, (q) => setAt(q, path + '.on', v)) }), right: [more, iconBtn('trash', `${def.name}を消す`, () => R.dropFx(e.id, kind), { class: 'mini' })] });
       el.firstChild.prepend(grip);
       el.classList.add('fxsec');
       grip.addEventListener('pointerdown', (ev) => {
@@ -395,8 +410,8 @@ function effects(R, kind, list, { title, of, add }) {
         grip.addEventListener('pointermove', go); grip.addEventListener('pointerup', () => { grip.removeEventListener('pointermove', go); el.classList.remove('moving'); all.forEach((x) => x.classList.remove('above', 'below')); if (to !== i) move(i, to); }, { once: true });
       });
     });
-  }, { icon: kind === 'fx' ? 'fx' : 'eq', right: [A.fxClip?.kind === kind && iconBtn('copy', 'コピーしたエフェクトを貼る', () => A.tweak('エフェクトを貼る', (q) => { q[kind].push(...structuredClone(A.fxClip.list).map((x) => ({ ...x, id: uid() }))); }, { ids }), { class: 'mini' }), plus] });
-  function move(a, b) { A.tweak('エフェクトの順番', (q) => { const [x] = q[kind].splice(a, 1); q[kind].splice(b, 0, x); }, { ids }); }
+  }, { icon: kind === 'fx' ? 'fx' : 'eq', right: [A.fxClip?.kind === kind && iconBtn('copy', 'コピーしたエフェクトを貼る', () => R.tweak('エフェクトを貼る', (q) => { q[kind].push(...structuredClone(A.fxClip.list).map((x) => ({ ...x, id: uid() }))); }), { class: 'mini' }), plus] });
+  function move(a, b) { R.tweak('エフェクトの順番', (q) => { const [x] = q[kind].splice(a, 1); q[kind].splice(b, 0, x); }); }
 }
 
 // ---- パネル本体 ------------------------------------------------------------
