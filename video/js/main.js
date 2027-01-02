@@ -104,5 +104,12 @@ if (!framed && !document.documentElement.dataset.dev) navigator.serviceWorker?.r
 window.__app = A;
 const at = location.hash.slice(1);
 if (start.has('new')) await home.go.blank();
-else { homeEl.hidden = false; await home.refresh(); if (at) { history.replaceState(null, '', location.pathname + location.search); await home.go.open(at); } }
+else {
+  homeEl.hidden = false;
+  await home.refresh();
+  // 編集中にページが新しくなったときは、同じ作品を開き直す
+  const id = at || (await window.wanicutHost?.last);
+  if (at) history.replaceState(null, '', location.pathname + location.search);
+  if (id && root.hidden) await home.go.open(id);
+}
 export { A, prefs };

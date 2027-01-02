@@ -35,7 +35,9 @@ const devices = async (kind) => (await navigator.mediaDevices.enumerateDevices()
 const micOf = (o) => ({ ...(o.mic ? { deviceId: { ideal: o.mic } } : {}), echoCancellation: !!o.clean, noiseSuppression: !!o.clean, autoGainControl: !!o.clean, channelCount: { ideal: 1 } });
 const halt = (s) => s?.getTracks().forEach((t) => t.stop());
 const row = (n, ...kids) => h('div', { class: 'fr' }, h('span', { class: 'fr-n' }, n), h('div', { class: 'fr-c' }, kids.filter(Boolean)));
-const usable = () => { if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) return true; toast('このブラウザ（または、この場所）では録音・録画ができません。', { bad: true }); return false; };
+/** ほかのページに埋めこまれていると、マイクやカメラは止められていることが多い */
+const barred = () => !!window.wanicutHost || (window !== window.top && document.featurePolicy?.allowsFeature?.('microphone') === false);
+const usable = () => { if (barred()) { toast('この画面では、マイクやカメラを使えません。録音・録画は、公開しているページをブラウザで直接開いたときに使えます。', { bad: true }); return false; } if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) return true; toast('このブラウザ（または、この場所）では録音・録画ができません。', { bad: true }); return false; };
 async function countdown(el, on) { if (!on) return true; for (const n of [3, 2, 1]) { el.textContent = n; el.classList.remove('count'); void el.offsetWidth; el.classList.add('count'); await sleep(900); if (!el.isConnected) return false; } el.textContent = ''; el.classList.remove('count'); return true; }
 
 // ---- 声の録音 --------------------------------------------------------------

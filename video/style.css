@@ -1083,6 +1083,8 @@ dialog:focus { outline: none; }
   .fr-n, .pf-b .fr-n, .ex-more .fr-n { flex: 1 0 100%; }
   .fr-c { flex: 1 0 100%; }
   .dialog-row .btn { flex: 1 1 auto; }
+  /* 中身が長くても、決めるボタンはいつも見えるようにする */
+  .dialog .dialog-row:last-child { position: sticky; z-index: 2; bottom: -17px; margin: 8px -15px -17px; padding: 10px 15px 17px; background: linear-gradient(transparent, #1f2221 10px); }
   .ex-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .ex-pre { flex-direction: row; max-height: none; margin: 0 -15px; padding: 0 15px 4px; overflow-x: auto; scrollbar-width: none; }
   .ex-p { flex: none; max-width: 190px; border: 1px solid var(--line); }
