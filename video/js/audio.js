@@ -8,7 +8,7 @@
 // 位置はすべて、シーケンスの先頭から数えたサンプル数（48kHz）。
 
 import * as MB from '../vendor/mediabunny.min.mjs';
-import { evaluate } from './anim.js';
+import { evaluate, sample } from './anim.js';
 import { Chain, chainKey, db, learnNoise, Loudness, RATE, reach, resample, Sola, Tape } from './dsp.js';
 import { camOf, newTrack, seqOf, srcAt } from './model.js';
 import { endOf, nextOf, prevOf, transSpan } from './ops.js';
@@ -245,7 +245,7 @@ class Unit {
   #state(at) { const { c } = this, f = (at / RATE) * exact(this.fps); return evaluate(c, clamp(f, c.f, endOf(c)) - c.f + c.z); }
   /** 音量・左右・フェードをかける */
   #shape(from, [l, r]) {
-    const K = 256, { c, xi, xo } = this, moving = c.k && (c.k.vol?.length || c.k.pan?.length), fixed = moving ? null : [db(c.vol) * (c.vol <= -60 ? 0 : 1), ...sides(c.pan)];
+    const { c, xi, xo } = this, moving = c.k && (c.k.vol?.length || c.k.pan?.length), fixed = moving ? null : [db(c.vol) * (c.vol <= -60 ? 0 : 1), ...sides(c.pan)];
     const gains = (at) => {
       let [g, a, b] = fixed || (() => { const s = this.#state(at); return [s.vol <= -60 ? 0 : db(s.vol), ...sides(s.pan)]; })();
       const u = at - this.c0, v = this.c1 - at;
@@ -256,8 +256,9 @@ class Unit {
       return [g * a, g * b];
     };
     let p = gains(from);
-    for (let i = 0; i < l.length; i += K) {
-      const n = Math.min(K, l.length - i), q = gains(from + i + n), da = (q[0] - p[0]) / n, dz = (q[1] - p[1]) / n;
+    for (let i = 0, n; i < l.length; i += n) {
+      n = Math.min(upTo(from + i), l.length - i);
+      const q = gains(from + i + n), da = (q[0] - p[0]) / n, dz = (q[1] - p[1]) / n;
       for (let j = 0; j < n; j++) { l[i + j] *= p[0] + da * j; r[i + j] *= p[1] + dz * j; }
       p = q;
     }
@@ -270,13 +271,35 @@ function soundMark(p, id, seen, media) {
   seen.set(id, '');
   const q = seqOf(p, id);
   let m = '';
-  if (q) { const l = q.tracks.filter((t) => t.type === 'a'), text = JSON.stringify([q.fps, q.vol, q.afx, l, l.map((t) => t.clips.map((c) => +!!(c.media && media(c.media)?.hasAudio)))]); let a = 5381, b = 52711; for (let i = 0; i < text.length; i++) { const k = text.charCodeAt(i); a = (a * 33) ^ k; b = (b * 31) ^ k; } m = [text.length, a >>> 0, b >>> 0, ...l.flatMap((t) => t.clips.filter((c) => c.seq).map((c) => soundMark(p, c.seq, seen, media)))].join('.'); }
+  if (q) { const l = q.tracks.filter((t) => t.type === 'a'), text = JSON.stringify([q.fps, q.vol, q.k, q.afx, l, l.map((t) => t.clips.map((c) => +!!(c.media && media(c.media)?.hasAudio)))]); let a = 5381, b = 52711; for (let i = 0; i < text.length; i++) { const k = text.charCodeAt(i); a = (a * 33) ^ k; b = (b * 31) ^ k; } m = [text.length, a >>> 0, b >>> 0, ...l.flatMap((t) => t.clips.filter((c) => c.seq).map((c) => soundMark(p, c.seq, seen, media)))].join('.'); }
   seen.set(id, m);
   return m;
 }
 const same = (a, b) => a.media === b.media && a.seq === b.seq && (a.cam || '') === (b.cam || '') && a.speed === b.speed && !!a.rev === !!b.rev && !a.ramp?.length && !b.ramp?.length && (a.speed === 1 || !(a.pitch || b.pitch));
 /** 分割しただけで、音がそのまま続いているか */
 const joined = (a, b, fps) => same(a, b) && Math.abs(srcAt(a, a.n / exact(fps)) - b.in) < 1e-3 && a.vol === b.vol && a.pan === b.pan && !a.fo && !b.fi && !chainKey(a.afx) && !chainKey(b.afx) && !a.k?.vol && !b.k?.vol;
+
+/** トラックや全体の、ある時刻（サンプル）での [左, 右] の大きさを返す関数。キーフレームがなければ、いつも同じ大きさ */
+function levelOf(x, fps) {
+  const kv = x.k?.vol?.length ? x.k.vol : null, kp = x.k?.pan?.length ? x.k.pan : null, f = exact(fps) / RATE;
+  const at = (i) => { const v = kv ? sample(kv, i * f) : x.vol, g = v <= -60 ? 0 : db(v), [a, b] = sides((kp ? sample(kp, i * f) : x.pan) || 0); return [g * a, g * b]; };
+  if (kv || kp) return Object.assign(at, { moving: true });
+  const g = at(0);
+  return () => g;
+}
+/** 動いている値を求め直す区切り（256ごと）までの数。区切りを時刻に合わせておくと、読む長さや始める位置を変えても同じ音になる */
+const upTo = (i) => 256 - (((i % 256) + 256) % 256);
+/** go(時刻) の大きさへ、直前の大きさ was からなめらかにつないでかける。最後の大きさを返す */
+function glide([l, r], from, go, was) {
+  let p = was || go(from);
+  for (let i = 0, n; i < l.length; i += n) {
+    n = Math.min(go.moving ? upTo(from + i) : Infinity, l.length - i);
+    const q = go(from + i + n), da = (q[0] - p[0]) / n, dz = (q[1] - p[1]) / n;
+    for (let j = 0; j < n; j++) { l[i + j] *= p[0] + da * j; r[i + j] *= p[1] + dz * j; }
+    p = q;
+  }
+  return p;
+}
 
 /** 大きすぎる音を、割れないようになめらかに抑える。−1dB までは何もしない */
 const soft = (x) => { const a = Math.abs(x); return a <= 0.891 ? x : Math.sign(x) * (0.891 + 0.109 * Math.tanh((a - 0.891) / 0.109)); };
@@ -292,6 +315,7 @@ export class Mixer {
     this.media = media;
     this.update(p, s);
     this.bus = new Bus(s.afx, pos);
+    this.post = s.post ? new Bus(s.post, pos) : null; // 書き出しで音量をそろえるときの、いちばん最後の仕上げ
     this.masterKey = chainKey(s.afx);
   }
 
@@ -332,18 +356,22 @@ export class Mixer {
     this.#busy = new Promise((r) => { free = r; });
     try { return await this.#pull(n); } finally { this.#busy = null; free(); }
   }
+  /** トラックを合わせて、全体のエフェクトと音量をかける */
+  async #sumUp(at, n) {
+    const { s } = this, out = await this.bus.render(n, s.afx, (a, m) => this.#mix(a, m));
+    this.gain = glide(out, at, levelOf({ vol: s.vol, k: s.k && { vol: s.k.vol } }, s.fps), this.gain);
+    return out;
+  }
   async #pull(n) {
     const { s } = this, key = chainKey(s.afx);
     if (key !== this.masterKey) { this.masterKey = key; this.bus = new Bus(s.afx, this.pos); }
-    const [l, r] = await this.bus.render(n, s.afx, (at, m) => this.#mix(at, m)), to = s.vol <= -60 ? 0 : db(s.vol), from = this.gain ?? to, d = (to - from) / n;
+    const [l, r] = this.post ? await this.post.render(n, s.post, (at, m) => this.#sumUp(at, m)) : await this.#sumUp(this.pos, n);
     let a = 0, b = 0;
     for (let i = 0; i < n; i++) {
-      const g = from + d * i; l[i] *= g; r[i] *= g;
       const x = Math.abs(l[i]), y = Math.abs(r[i]);
       if (x > a) a = x;
       if (y > b) b = y;
     }
-    this.gain = to;
     if (this.levels) { this.levels.push({ at: this.pos, n, master: [a, b], tracks: this.last, gr: this.bus.chain.reduction }); if (this.levels.length > 400) this.levels.splice(0, 200); this.loud.push(l, r); }
     if (!this.inner) for (let i = 0; i < n; i++) { l[i] = soft(l[i]); r[i] = soft(r[i]); }
     this.pos += n;
@@ -351,7 +379,7 @@ export class Mixer {
   }
 
   async #mix(at, n) {
-    const [L, R] = zeros(n), last = (this.last = {});
+    const { s } = this, [L, R] = zeros(n), last = (this.last = {});
     await Promise.all(this.plan.map(async ({ t, units, mute }) => {
       if (mute) { for (const u of units) u.close(); this.#tracks.delete(t.id); last[t.id] = [0, 0]; return; }
       let node = this.#tracks.get(t.id);
@@ -360,15 +388,14 @@ export class Mixer {
       if (!units.length && !key) { node.next = at + n; last[t.id] = [0, 0]; return; }
       const [l, r] = await node.bus.render(n, t.afx, (a, m) => this.#sum(units, a, m));
       node.next = at + n;
-      const [x, y] = sides(t.pan), v = t.vol <= -60 ? 0 : db(t.vol), to = [v * x, v * y], from = node.g || to, da = (to[0] - from[0]) / n, dz = (to[1] - from[1]) / n;
+      node.g = glide([l, r], at, levelOf(t, s.fps), node.g);
       let pl = 0, pr = 0;
       for (let i = 0; i < n; i++) {
-        const a = (l[i] *= from[0] + da * i), b = (r[i] *= from[1] + dz * i), p = a < 0 ? -a : a, q = b < 0 ? -b : b;
+        const a = l[i], b = r[i], p = a < 0 ? -a : a, q = b < 0 ? -b : b;
         L[i] += a; R[i] += b;
         if (p > pl) pl = p;
         if (q > pr) pr = q;
       }
-      node.g = to;
       last[t.id] = [pl, pr];
       if (this.levels) last[t.id].gr = node.bus.chain.reduction;
     }));
@@ -406,5 +433,5 @@ export async function measure({ p, s, media, from = 0, to, signal, onProgress })
 /** クリップ1つだけの大きさ（音量の設定やフェードは入れない） */
 export function measureClip({ p, s, media, c, signal }) {
   const t = { ...newTrack('a', ''), clips: [{ ...c, f: 0, vol: 0, pan: 0, fi: 0, fo: 0, ti: null, to: null, off: false, k: Object.fromEntries(Object.entries(c.k || {}).filter(([x]) => x !== 'vol' && x !== 'pan')) }] };
-  return measure({ p, s: { ...s, tracks: [t], afx: [], vol: 0 }, media, to: c.n, signal });
+  return measure({ p, s: { ...s, tracks: [t], afx: [], vol: 0, k: null }, media, to: c.n, signal });
 }

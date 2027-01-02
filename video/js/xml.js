@@ -58,6 +58,7 @@ export function toXml(A) {
     for (const c of t.clips.filter(usable)) { const a = O.transSpan(t, c, 'ti'), b = O.transSpan(t, c, 'to'); if (a) out.push(fade(a, 'ti', sound)); out.push(item(c, t)); if (b) out.push(fade(b, 'to', sound)); }
     return ['track', ...out, ['enabled', yes(!t.off)], ['locked', yes(t.lock)]];
   };
+  if (s.vol || s.k || s.afx.length || s.tracks.some((t) => t.type === 'a' && t.clips.length && (t.vol || t.pan || t.afx.length || t.k))) skipped.add('ミキサーの設定（トラックと全体の音量・左右・エフェクト）');
   if (s.tracks.some((t) => t.type === 'c' && t.clips.length)) skipped.add('字幕（「字幕ファイルを書き出す」で SRT にできます）');
   const body = ['xmeml', { version: 4 }, ['sequence', { id: 'sequence-1' }, ['name', p.name || s.name], ['duration', lengthOf(s)], rate(s.fps), s.in !== null && ['in', s.in], s.out !== null && ['out', s.out], ['timecode', rate(s.fps), ['string', '00:00:00:00'], ['frame', 0], ['displayformat', 'NDF']],
     ['media', ['video', ['format', ['samplecharacteristics', rate(s.fps), ['width', s.w], ['height', s.h], ['anamorphic', 'FALSE'], ['pixelaspectratio', 'square'], ['fielddominance', 'none']]], ...tracks.v.map(track)], ['audio', ['numOutputChannels', 2], ['format', ['samplecharacteristics', ['depth', 16], ['samplerate', 48000]]], ...tracks.a.map(track)]],

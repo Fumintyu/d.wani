@@ -108,7 +108,7 @@ export class TouchTimeline extends Timeline {
   }
   _trackItems(id) {
     const { A } = this, t = this.s.tracks.find((x) => x.id === id), flip = (k, label) => () => A.edit(label, (q) => { const x = q.tracks.find((y) => y.id === id); x[k] = !x[k]; }, { settle: false });
-    return [{ head: { v: '映像', a: '音声', c: '字幕' }[t.type] + 'トラック ' + t.name }, { text: t.type === 'a' ? '音を消す' : '隠す', check: !!t.off, run: flip('off', t.type === 'a' ? 'ミュート' : '表示・非表示') }, t.type === 'a' && { text: 'この段だけ聞く', check: !!t.solo, run: flip('solo', 'ソロ') }, { text: '動かせないように固定', check: !!t.lock, run: flip('lock', 'ロック') }, null, ...super._trackItems(id)];
+    return [{ head: { v: '映像', a: '音声', c: '字幕' }[t.type] + 'トラック ' + t.name }, { text: t.type === 'a' ? '音を消す' : '隠す', check: !!t.off, run: flip('off', t.type === 'a' ? 'ミュート' : '表示・非表示') }, t.type === 'a' && { text: 'この段だけ聞く', check: !!t.solo, run: flip('solo', 'ソロ') }, t.type === 'a' && { text: '音量を時間で変える', icon: 'watch', run: () => A.emit('open', 'mixer') }, { text: '動かせないように固定', check: !!t.lock, run: flip('lock', 'ロック') }, null, ...super._trackItems(id)];
   }
   _bar() {}
   _bars() {}

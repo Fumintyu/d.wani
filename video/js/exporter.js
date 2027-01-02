@@ -134,8 +134,8 @@ class Painter {
 async function leveled(opt, from, to, target, onProgress) {
   const r = await measure({ ...opt, from, to, onProgress });
   if (!r || !Number.isFinite(r.lufs)) return opt.s;
-  const g = clamp(target - r.lufs, -30, 30), { s } = opt;
-  return { ...s, vol: 0, afx: [...s.afx, { id: uid(), type: 'amp', on: true, p: { g: s.vol + g } }, { id: uid(), type: 'limit', on: true, p: { top: -1.2, gain: 0, rel: 80 } }] };
+  const g = clamp(target - r.lufs, -30, 30);
+  return { ...opt.s, post: [{ id: uid(), type: 'amp', on: true, p: { g } }, { id: uid(), type: 'limit', on: true, p: { top: -1.2, gain: 0, rel: 80 } }] };
 }
 
 /**

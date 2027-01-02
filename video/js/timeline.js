@@ -8,6 +8,7 @@ import { camOf, isVisual, lengthOf, seqOf, srcAt, TRACK_H, typeOf } from './mode
 import { camsOf } from './multi.js';
 import * as O from './ops.js';
 import { quickPic } from './quick.js';
+import { drawRide, lineItems, rideAt, rideDouble, rideDown, rideDrag, rideMenu, volOf, volY } from './ride.js';
 import { innerFrame } from './scene.js';
 import { prefs } from './store.js';
 import { exact } from './time.js';
@@ -19,8 +20,6 @@ export const RULER = 30, MIN_Z = 0.0008, MAX_Z = 60, HOT = '#ff6a5c', EYE = '#ff
 const EDGE = 7;
 export const FONT = '11px "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif';
 const db = (v) => (v <= -60 ? 0 : 10 ** (v / 20));
-/** 音量の線の高さ（0〜1）。0dB が 2/3 くらいの高さになる */
-const volY = (v) => clamp((v + 60) / 72, 0, 1) ** 2.2, volOf = (k) => clamp(k, 0, 1) ** (1 / 2.2) * 72 - 60;
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16), f = (x) => Math.round(clamp(k < 0 ? x * (1 + k) : x + (255 - x) * k, 0, 255)); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
 const cur = (body, x, y, back) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26' fill='none' stroke-linecap='round' stroke-linejoin='round'><g stroke='#000' stroke-width='4'>${body}</g><g stroke='#fff' stroke-width='1.8'>${body}</g></svg>`)}") ${x} ${y}, ${back}`;
 const BR = { in: "<path d='M14 5H9v16h5'/>", out: "<path d='M12 5h5v16h-5'/>" };
@@ -168,7 +167,7 @@ export class Timeline {
       el.classList.toggle('on', t.id === s.tv || t.id === s.ta);
       el.classList.toggle('locked', t.lock);
       const set = (k, on, ic) => { const b = el.querySelector(`[data-b=${k}]`); if (b) { b.setAttribute('aria-pressed', String(on)); if (ic) b.innerHTML = icon(ic); } };
-      set('lock', t.lock, t.lock ? 'lock' : 'unlock'); set('sync', t.sync !== false); set('eye', !t.off, t.off ? 'eyeOff' : 'eye'); set('mute', t.off); set('solo', t.solo);
+      set('lock', t.lock, t.lock ? 'lock' : 'unlock'); set('sync', t.sync !== false); set('eye', !t.off, t.off ? 'eyeOff' : 'eye'); set('mute', t.off); set('solo', t.solo); set('line', !!t.line);
     }
     this.heads.style.paddingTop = this.padT + 'px';
     this._clampX(); this._clampY();
@@ -186,7 +185,7 @@ export class Timeline {
       const flip = (k) => (e) => { const now = this.s.tracks.find((y) => y.id === t.id)[k]; all((y) => { y[k] = k === 'sync' ? now === false : !now; }, e); };
       const chip = h('button', { type: 'button', class: 'chip', 'data-tip': t.type === 'c' ? '字幕トラック' : '素材を置く先にする（ダブルクリックで名前を変える）', ondblclick: () => this._renameTrack(t.id), onclick: () => A.edit('置く先のトラック', (q) => { if (t.type === 'v') q.tv = t.id; if (t.type === 'a') q.ta = t.id; }, { settle: false }) }, t.type === 'c' ? 'C' : t.name.length > 3 ? `${t.type === 'v' ? 'V' : 'A'}${O.tracksOf(A.s, t.type).indexOf(t) + 1}` : t.name);
       const grip = h('div', { class: 'grip', 'data-tip': 'ドラッグで高さを変える' });
-      const el = h('div', { class: `th th-${t.type}${t.type !== 'c' && t.name.length < 4 ? ' same' : ''}` }, chip, h('div', { class: 'th-b' }, b('lock', 'unlock', 'ロック（Shiftで全部）', flip('lock')), t.type !== 'c' && b('sync', 'sync', '挿入やリップルで一緒に動かす', flip('sync')), t.type === 'a' ? [b('mute', 'mute', 'ミュート', flip('off')), b('solo', 'star', 'ソロ（これだけ聞く）', flip('solo'))] : b('eye', 'eye', '表示・非表示', flip('off'))), h('span', { class: 'th-name', ondblclick: () => this._renameTrack(t.id) }, t.name), t.type === 'a' && h('i', { class: 'th-m' }, h('b', null), h('b', null)), grip);
+      const el = h('div', { class: `th th-${t.type}${t.type !== 'c' && t.name.length < 4 ? ' same' : ''}` }, chip, h('div', { class: 'th-b' }, b('lock', 'unlock', 'ロック（Shiftで全部）', flip('lock')), t.type !== 'c' && b('sync', 'sync', '挿入やリップルで一緒に動かす', flip('sync')), t.type === 'a' ? [b('line', 'graph', 'トラック全体の音量の線を出す（Shiftで全部）', (e) => { const now = this.s.tracks.find((y) => y.id === t.id).line; all((y) => { y.line = now ? '' : 'vol'; }, e); }), b('mute', 'mute', 'ミュート', flip('off')), b('solo', 'star', 'ソロ（これだけ聞く）', flip('solo'))] : b('eye', 'eye', '表示・非表示', flip('off'))), h('span', { class: 'th-name', ondblclick: () => this._renameTrack(t.id) }, t.name), t.type === 'a' && h('i', { class: 'th-m' }, h('b', null), h('b', null)), grip);
       if (t.type === 'a') { el.querySelector('[data-b=mute]').textContent = 'M'; el.querySelector('[data-b=solo]').textContent = 'S'; }
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); this._trackMenu(t.id, e); });
       grip.addEventListener('pointerdown', (e) => {
@@ -207,7 +206,7 @@ export class Timeline {
     return [
       { text: `${name}トラックを上に追加`, icon: 'plus', run: () => A.edit('トラックを追加', (q) => { O.addTrack(q, t.type, t.type === 'a' ? i : i + 1); }) }, { text: `${name}トラックを下に追加`, icon: 'plus', run: () => A.edit('トラックを追加', (q) => { O.addTrack(q, t.type, t.type === 'a' ? i + 1 : i); }) }, null,
       { text: '上へ移動', icon: 'up', run: () => A.edit('トラックの並べ替え', (q) => O.moveTrack(q, id, up)) }, { text: '下へ移動', icon: 'down', run: () => A.edit('トラックの並べ替え', (q) => O.moveTrack(q, id, -up)) }, { text: '名前を変える', icon: 'edit', run: () => this._renameTrack(id) }, null,
-      { text: 'このトラックを全部選ぶ', run: () => A.store.select(t.clips.map((c) => c.id), { link: false }) }, t.type !== 'c' && { text: 'すき間を全部詰める', run: () => A.closeAll(id) }, t.type === 'a' && { text: 'トラックにエフェクトをかける', icon: 'eq', run: () => A.emit('open', 'mixer') }, t.type === 'c' && { text: '字幕の見た目', icon: 'style', run: () => A.emit('open', 'caps') }, null,
+      { text: 'このトラックを全部選ぶ', run: () => A.store.select(t.clips.map((c) => c.id), { link: false }) }, t.type !== 'c' && { text: 'すき間を全部詰める', run: () => A.closeAll(id) }, t.type === 'a' && { text: 'トラックにエフェクトをかける', icon: 'eq', run: () => A.emit('open', 'mixer') }, t.type === 'a' && !this.slim && { text: 'タイムラインに出す線', icon: 'graph', sub: lineItems(A, id) }, t.type === 'c' && { text: '字幕の見た目', icon: 'style', run: () => A.emit('open', 'caps') }, null,
       ...(this.slim ? [] : [{ text: '大きく表示', run: () => { t.h = 110; this.sync(); } }, { text: '小さく表示', run: () => { t.h = 30; this.sync(); } }, null]),
       { text: '空のトラックを全部消す', run: () => A.edit('空のトラックを消す', (q) => O.dropEmptyTracks(q)) }, { text: 'トラックを消す', icon: 'trash', danger: true, on: t.type !== 'v' || O.tracksOf(s, 'v').length > 1, run: () => A.edit('トラックを消す', (q) => O.removeTrack(q, id)) },
     ];
@@ -243,6 +242,7 @@ export class Timeline {
       for (const k of r.t.clips) for (const side of ['ti', 'to']) { const q = k[side] && O.transSpan(r.t, k, side); if (q && q.f0 < f1 && q.f1 > f0) this._trans(c, r, k, side, q, pick); }
       // 切っただけで、中身が続いている切れ目の印（Ctrl+J でつなぎ直せる）
       if (!this.slim && r.h >= 28) for (let i = 1; i < r.t.clips.length; i++) { const a = r.t.clips[i - 1], b = r.t.clips[i]; if (b.f < f0 || b.f > f1 || a.to || b.ti || Math.min(a.n, b.n) * this.z < 14 || !O.runsOn(s, a, b)) continue; const x = this.X(b.f), y = r.y + r.h - 9; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 1; for (const d of [-1, 1]) { c.beginPath(); c.moveTo(x + d * 1.5, y); c.lineTo(x + d * 7, y - 4); c.lineTo(x + d * 7, y + 4); c.closePath(); c.fill(); c.stroke(); } }
+      if (this._lined(r)) drawRide(this, c, r, W); else if (this.slim && r.t.k?.vol) drawRide(this, c, r, W, 'vol');
       if (pick?.kind === 'gap' && pick.t === r.t.id) { c.fillStyle = 'rgba(255,217,74,.16)'; c.strokeStyle = EYE; c.lineWidth = 1; const x = this.X(pick.f), w = (pick.e - pick.f) * this.z; c.fillRect(x, r.y + 1, w, r.h - 3); c.strokeRect(x + 0.5, r.y + 1.5, w - 1, r.h - 4); }
       if (pick?.kind === 'edge') for (const id of O.sameEdge(s, pick.id, pick.side, prefs.linked)) { const k = r.t.clips.find((q) => q.id === id); if (k) this._bracket(c, r, pick.side === 'in' ? k.f : O.endOf(k), pick.side, pick.mode); }
       if (r.t.lock) { c.save(); c.beginPath(); c.rect(0, r.y, W, r.h - 1); c.clip(); c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 2; c.beginPath(); for (let x = -((this.x % 12) + 12); x < W + r.h; x += 12) { c.moveTo(x, r.y); c.lineTo(x - r.h, r.y + r.h); } c.stroke(); c.restore(); }
@@ -267,7 +267,7 @@ export class Timeline {
     else if ((bar || slim) && k.kind === 'color') { const g = c.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, k.color); g.addColorStop(1, k.color2 || k.color); c.fillStyle = g; c.fillRect(vx0, top, vx1 - vx0, body); }
     if (bar) { c.fillStyle = sel ? 'rgba(0,0,0,.12)' : 'rgba(0,0,0,.28)'; c.fillRect(vx0, y, vx1 - vx0, bar); }
     // 線（音量・不透明度）とキーフレーム
-    const path = lineOf(k);
+    const path = this._lined(r) ? null : lineOf(k);
     if (path && !slim && H >= 40 && w > 14) this._line(c, k, path, vx0, vx1, top, body, sel);
     // 名前と印
     let tx = Math.max(x0, 0) + 5;
@@ -445,7 +445,10 @@ export class Timeline {
 
   // ---- 何の上にいるか ----
 
-  hit(px, py) {
+  /** トラック全体の線を出しているか */
+  _lined(r) { return r.t.type === 'a' && !!r.t.line && !this.slim && r.h >= 30; }
+  hit(px, py) { const q = this._hit(px, py); if (q.r && !q.t.lock && this._lined(q.r)) q.ride = rideAt(this, q.r, px, py + this.y); return q; }
+  _hit(px, py) {
     const r = this.rowAt(py), f = this.F(px), out = { px, py, f: Math.max(0, f), r, t: r?.t || null, c: null, part: 'empty' };
     if (!r) return out;
     const { t } = r, y = py + this.y, bar = r.h - 3 >= 34 && t.type !== 'c' ? 16 : 0, top = r.y + 1 + bar, H = r.h - 3 - bar;
@@ -468,7 +471,7 @@ export class Timeline {
     Object.assign(out, { c, part: best.edge || 'body', a, b });
     if (!best.inside && !best.edge) return { ...out, c: null, part: 'empty' };
     if (c.kind === 'audio' && r.h - 3 >= 34 && b - a > 22) { for (const [part, n, x, d] of [['fi', c.fi, a, 1], ['fo', c.fo, b, -1]]) if (Math.hypot(px - (x + d * n * this.z + (n > 0 ? 0 : d * 5)), y - (top + 4)) < 7) return { ...out, part }; }
-    const path = lineOf(c);
+    const path = this._lined(r) ? null : lineOf(c);
     if (path && r.h - 3 >= 40 && b - a > 14) {
       const at = (v) => top + 2 + (H - 4) * (1 - lineK(path, v));
       for (const q of c.k[path] || []) if (Math.hypot(px - this.X(c.f + q.t - c.z), y - at(q.v)) < 7) return { ...out, part: 'key', path, key: q };
@@ -577,7 +580,7 @@ export class Timeline {
   _cursor(e) {
     const { A, hover: q } = this, { tool } = A, ctrl = e && (e.ctrlKey || e.metaKey);
     let c = { v: '', a: 'e-resize', b: '', n: '', r: '', c: CURSORS.razor, y: CURSORS.slip, u: CURSORS.slide, p: CURSORS.pen, h: 'grab', z: e?.altKey ? 'zoom-out' : 'zoom-in', t: '' }[tool] || '';
-    if (q && !q.t?.lock) {
+    if (q?.ride && (tool === 'v' || tool === 'p' || tool === 't')) c = tool === 'p' ? CURSORS.pen : CURSORS.line; else if (q && !q.t?.lock) {
       const edge = q.part === 'in' || q.part === 'out';
       if (edge && (tool === 'v' || tool === 't')) c = ctrl ? CURSORS['ripple' + q.part] : CURSORS['trim' + q.part]; else if (edge && tool === 'b') c = CURSORS['ripple' + q.part]; else if (edge && tool === 'n') c = CURSORS.roll; else if (edge && tool === 'r') c = CURSORS.rate; else if (q.part === 'transIn' || q.part === 'transOut') c = 'ew-resize'; else if (q.part === 'fi' || q.part === 'fo') c = 'ew-resize'; else if ((q.line && (tool === 'p' || (tool === 'v' && A.sel.has(q.c.id)))) || q.part === 'key') c = tool === 'p' ? CURSORS.pen : CURSORS.line;
     }
@@ -602,6 +605,7 @@ export class Timeline {
     if (tool === 'z') { d.mode = 'zoom'; return; }
     if (tool === 'c') { this._razor(q, mods); this._drag = null; return; }
     if (tool === 'a') { if (q.c) { A.selectFrom(mods.ctrl ? O.endOf(q.c) : q.c.f, mods.ctrl ? -1 : 1, mods.shift ? q.t.id : null); d.mode = 'move'; } return; }
+    if (q.ride && (tool === 'v' || tool === 'p')) { rideDown(this, d, q.ride, mods); return; }
     if (!q.c) { d.mode = 'box'; d.sel = mods.shift || mods.ctrl ? [...A.sel] : []; return; }
     if (q.t.lock) { A.store.select(q.c.id); this._drag = null; return; }
     if (q.part.startsWith('trans')) { A.store.choose({ kind: 'trans', id: q.c.id, side: q.side }); d.mode = 'trans'; return; }
@@ -708,6 +712,7 @@ export class Timeline {
       d.end = () => { g.commit(); player.peek(null); };
       return;
     }
+    if (d.mode === 'tline' || d.mode === 'tkey') { rideDrag(this, d, live); return; }
     if (d.mode === 'line') {
       const { path, H } = q.line, g = (d.g = store.begin(path === 'vol' ? '音量' : '不透明度')), y0 = this.pos(d.e0)[1], k0 = lineK(path, q.line.v), ids = store.clips.filter((c) => lineOf(c) === path).map((c) => c.id);
       live((e) => {
@@ -805,6 +810,7 @@ export class Timeline {
 
   _double(e) {
     const { A } = this, [px, py] = this.pos(e), q = this.hit(px, py);
+    if (q.ride && (A.tool === 'v' || A.tool === 't')) { rideDouble(this, q); return; }
     if (!q.c || A.tool === 'c' || A.tool === 'z') return;
     if (q.part.startsWith('trans')) { A.emit('open', 'props'); return; }
     if (q.part === 'key') return;
@@ -816,6 +822,7 @@ export class Timeline {
 
   _menu(e) {
     const { A } = this, [px, py] = this.pos(e), q = this.hit(px, py);
+    if (q.ride) { rideMenu(this, e, q); return; }
     if (q.part.startsWith('trans')) { A.store.choose({ kind: 'trans', id: q.c.id, side: q.side }); A.menu('trans', e); return; }
     if (q.c) { if (!A.sel.has(q.c.id)) A.store.select(q.c.id); if (q.part === 'key') { A.store.pick = { kind: 'key', id: q.c.id, path: q.path, ts: [q.key.t] }; A.store.emit('select'); A.menu('key', e); return; } A.menu('clip', e); return; }
     const g = q.t && O.gapAt(q.t, Math.floor(q.f));

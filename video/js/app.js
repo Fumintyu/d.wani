@@ -12,6 +12,7 @@ import * as O from './ops.js';
 import { Player } from './player.js';
 import { fromTemplate, STYLE_KEYS, styleOf } from './presets.js';
 import { loadFont } from './fonts.js';
+import { holder, Rides } from './ride.js';
 import { prefs, Store } from './store.js';
 import { exact, nearestFps, nearFrame, timecode } from './time.js';
 import { transDefaults, transOf } from './trans.js';
@@ -48,6 +49,7 @@ export class App extends Emitter {
     store.on('seq', () => player.reset(store.views[store.p.cur]?.frame || 0));
     store.on('change', () => player.changed());
     store.on('media', () => player.changed());
+    this.rides = new Rides(this);
   }
 
   get p() { return this.store.p; }
@@ -92,6 +94,7 @@ export class App extends Emitter {
     if (pick?.kind === 'mark') { this.edit('マーカーを消す', (q) => { q.marks = q.marks.filter((m) => m.id !== pick.id); }); store.choose(null); return; }
     if (pick?.kind === 'edge') { this.join(); return; }
     if (pick?.kind === 'key') { this.edit('キーフレームを消す', (q) => { const c = O.find(q, pick.id)?.c; if (c) for (const t of pick.ts) delKey(c, pick.path, t); }); store.pick = null; store.emit('select'); return; }
+    if (pick?.kind === 'tkey') { this.edit('キーフレームを消す', (q) => { const x = holder(q, pick.id); if (x?.k) { for (const t of pick.ts) delKey(x, pick.path, t); if (!Object.keys(x.k).length) delete x.k; } }); store.choose(null); return; }
     if (!store.sel.size) { toast('消したいクリップを選んでください。'); return; }
     const ids = [...store.sel], at = Math.min(...store.clips.map((c) => c.f));
     if (ids.every((id) => O.find(s, id)?.t.lock)) { toast('ロックされているトラックのクリップは消せません。'); return; }
@@ -454,7 +457,7 @@ export class App extends Emitter {
   /** 選んでいるトランジションを、別の種類に変える */
   swapTrans(type) { const { pick } = this.store; if (pick?.kind !== 'trans') return; this.edit('トランジションの種類', (q) => { const c = O.find(q, pick.id)?.c, x = c?.[pick.side]; if (x) Object.assign(x, { type, p: transDefaults(type) }); }); this.store.choose(pick); this.emit('added', { kind: 'trans', id: pick.id, side: pick.side }); }
   /** 選んでいるキーフレームの、次までの進み方を変える */
-  easeKeys(e) { const { pick } = this.store; if (pick?.kind === 'key') this.edit('進み方', (q) => { for (const x of O.find(q, pick.id)?.c.k[pick.path] || []) if (pick.ts.includes(x.t)) x.e = structuredClone(e); }); }
+  easeKeys(e) { const { pick } = this.store, of = { key: (q) => O.find(q, pick.id)?.c, tkey: (q) => holder(q, pick.id) }[pick?.kind]; if (of) this.edit('進み方', (q) => { for (const x of of(q)?.k?.[pick.path] || []) if (pick.ts.includes(x.t)) x.e = structuredClone(e); }); }
 
   // ---- 速さ・まとめ ----
 

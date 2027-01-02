@@ -4,7 +4,7 @@
 //  「リップル」は、長さが変わった分だけ後ろを全部ずらすこと。同期がオンのトラックをまとめて動かすので、
 //  重ねた文字や音楽の位置が場面とずれない。
 
-import { scaleKeys } from './anim.js';
+import { sample, scaleKeys } from './anim.js';
 import { createSeq, lengthOf, newClip, newTrack, spanOf, srcAt, typeOf } from './model.js';
 import { exact } from './time.js';
 import { clamp, uid } from './util.js';
@@ -156,6 +156,28 @@ export function clear(s, t, f0, f1, keep = new Set()) {
 
 const live = (s, edited) => s.tracks.filter((t) => !t.lock && (t.sync !== false || edited.has(t.id)));
 
+// トラックや全体の音量の動き（k）も、中身と一緒にずらす。元の並びは書きかえず、新しい並びに替える
+const eachKeys = (x, fn) => { if (x.k) x.k = Object.fromEntries(Object.entries(x.k).map(([path, keys]) => [path, fn(keys)])); };
+/** a〜b の時間がなくなったとき。つなぎ目の前と後ろで、それぞれの大きさが変わらないようにする */
+const cutKeys = (x, a, b) => eachKeys(x, (keys) => {
+  const left = keys.filter((q) => q.t < a), right = keys.filter((q) => q.t >= b).map((q) => ({ ...q, t: q.t - (b - a) }));
+  if (left.length + right.length < keys.length) {
+    const was = (t) => keys.findLast((q) => q.t <= t)?.e, e = (t) => (was(t) === 'hold' ? 'hold' : null);
+    if (a > 0 && left.at(-1)?.t !== a - 1) left.push({ t: a - 1, v: sample(keys, a - 1), e: null });
+    if (right[0]?.t !== a) right.unshift({ t: a, v: sample(keys, b), e: e(b) });
+  }
+  return [...left, ...right];
+});
+/** at に d コマのすき間ができたとき */
+const openKeys = (x, at, d) => eachKeys(x, (keys) => {
+  const i = keys.findIndex((q) => q.t >= at), a = keys[i - 1], b = keys[i];
+  if (i < 0) return keys;
+  const v = a && a.v !== b.v && a.e !== 'hold' ? sample(keys, at) : null;
+  return [...keys.slice(0, i), ...(v === null ? [] : [{ t: at, v, e: null }, { t: at + d, v, e: null }].slice(0, b.t === at ? 1 : 2)), ...keys.slice(i).map((q) => ({ ...q, t: q.t + d }))];
+});
+/** 並べ替えのように、全体の長さが変わらない編集の間は、音量の動きをその場に残す */
+function keepKeys(s, fn) { const was = [s, ...s.tracks].map((x) => [x, x.k]); try { return fn(); } finally { for (const [x, k] of was) if (k) x.k = k; } }
+
 /**
  * f0〜f1 のすき間を詰める。edited は、そのすき間を作ったトラック。
  * 映像と音声がずれないことを優先し、詰められる分だけ詰める。詰めた量を返す
@@ -195,6 +217,7 @@ export function closeUp(s, f0, f1, edited = new Set()) {
     for (const t of ts) { let end = 0; for (const c of t.clips) { cap(c, c.f - end); end = endOf(c) - by.get(c); } }
     for (const l of mates.values()) { const x = Math.min(...l.map((y) => by.get(y.c))); for (const y of l) cap(y.c, x); }
   }
+  for (const x of [s, ...ts.filter((t) => { const c = t.clips.find(late); return !c || by.get(c) === d; })]) cutKeys(x, f1 - d, f1);
   for (const [c, x] of by) c.f -= x;
   for (const m of s.marks) if (m.f >= f1) m.f -= d; else if (m.f > f0) m.f = f0;
   return d;
@@ -208,6 +231,7 @@ export function openUp(s, at, d, tracks = new Set()) {
   for (const t of ts) for (const c of t.clips) if (c.f >= at && c.link) links.add(c.link);
   razor(s, across.filter((x) => tracks.has(x.t.id) || links.has(x.c.link)).map((x) => x.c.id), at);
   for (const t of ts) for (const c of t.clips) if (c.f >= at) c.f += d;
+  for (const x of [s, ...ts]) openKeys(x, at, d);
   for (const m of s.marks) if (m.f >= at) m.f += d;
 }
 
@@ -456,7 +480,8 @@ export const MIN_SPEED = 0.05, MAX_SPEED = 20;
  * クリップを df コマ、トラックを dt 段動かす。grab はつかんでいるクリップの id（その種類のトラックだけが dt 段動く）。
  * mode … 'over' / 'insert'。ripple なら、元の場所のすき間を詰める。返り値は { df, dt }
  */
-export function move(s, ids, df, dt, { grab = ids[0], mode = 'over', ripple = false } = {}) {
+export const move = (s, ids, df, dt, o = {}) => (o.ripple && o.mode === 'insert' ? keepKeys(s, () => moved(s, ids, df, dt, o)) : moved(s, ids, df, dt, o));
+function moved(s, ids, df, dt, { grab = ids[0], mode = 'over', ripple = false } = {}) {
   const hits = ids.map((id) => find(s, id)).filter((x) => x && !x.t.lock), lead = hits.find((x) => x.c.id === grab) || hits[0];
   if (!lead) return { df: 0, dt: 0 };
   df = Math.max(df, -Math.min(...hits.map((x) => x.c.f)));
@@ -494,7 +519,8 @@ export function settle(s) {
 }
 
 /** 「自動でつめる」がオンのときの並べ替え。つかんだクリップを、at コマ目に近い切れ目へ差しこむ */
-export function reorder(s, ids, at) {
+export const reorder = (s, ids, at) => keepKeys(s, () => reordered(s, ids, at));
+function reordered(s, ids, at) {
   const main = tracksOf(s, 'v')[0], set = new Set(ids), lead = main.clips.filter((c) => set.has(c.id));
   if (!lead.length || main.lock) return;
   const f0 = lead[0].f, hits = ids.map((id) => find(s, id)).filter((x) => x && !x.t.lock), from = hits.map((x) => ({ f: x.c.f, e: endOf(x.c), t: x.t.id }));
@@ -648,14 +674,17 @@ export function pasteAttrs(s, src, ids, which) {
 export function changeFps(s, fps) {
   const r = exact(fps) / exact(s.fps), R = (v) => Math.round(v * r);
   if (r === 1) return false;
+  const fit = (x) => { for (const keys of Object.values(x.k || {})) { for (const q of keys) q.t = R(q.t); for (let i = keys.length - 1; i > 0; i--) if (keys[i].t <= keys[i - 1].t) keys.splice(i, 1); } };
+  fit(s);
   for (const t of s.tracks) {
     for (const c of t.clips) {
       const end = R(c.f + c.n);
       c.f = R(c.f); c.n = Math.max(1, end - c.f); c.z = R(c.z);
       for (const k of ['fi', 'fo']) if (c[k]) c[k] = R(c[k]);
       for (const k of ['ti', 'to', 'ai', 'ao']) if (c[k]) c[k].n = Math.max(1, R(c[k].n));
-      for (const keys of Object.values(c.k)) { for (const x of keys) x.t = R(x.t); for (let i = keys.length - 1; i > 0; i--) if (keys[i].t <= keys[i - 1].t) keys.splice(i, 1); }
+      fit(c);
     }
+    fit(t);
     t.clips.sort((a, b) => a.f - b.f);
     for (let i = t.clips.length - 1; i > 0; i--) { const a = t.clips[i - 1], b = t.clips[i]; if (a.f >= b.f) t.clips.splice(i, 1); else if (endOf(a) > b.f) a.n = b.f - a.f; }
   }

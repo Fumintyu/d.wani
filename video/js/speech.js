@@ -41,7 +41,7 @@ export async function transcribe(A, job, list, tracks, lang = 'ja-JP') {
   } catch { /* 端末の中での聞き取りには対応していない */ }
   if (job.gone) return null;
   if (!local && !(await ask({ title: '音声を、ブラウザの提供元に送りますか？', text: 'この端末の中だけでは聞き取れないので、話している部分の音声が、ブラウザの提供元（Chrome なら Google）のサーバーへ送られます。人に知られたくない内容のときは、やめてください。', ok: '送って聞き取る' }))) return null;
-  const q = { ...s, afx: [], vol: 0, tracks: s.tracks.filter((t) => tracks.includes(t.id)).map((t) => ({ ...t, off: false })) }, k = RATE / fps, total = list.reduce((a, x) => a + x.b - x.a, 0), ctx = new AudioContext({ sampleRate: RATE }), word = h('p', { class: 'au-word' });
+  const q = { ...s, afx: [], vol: 0, k: null, tracks: s.tracks.filter((t) => tracks.includes(t.id)).map((t) => ({ ...t, off: false, k: null })) }, k = RATE / fps, total = list.reduce((a, x) => a + x.b - x.a, 0), ctx = new AudioContext({ sampleRate: RATE }), word = h('p', { class: 'au-word' });
   try {
     return await job.run('聞き取っています…', async (tick) => {
       const out = [];

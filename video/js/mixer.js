@@ -2,18 +2,17 @@
 
 import { measure, measureClip } from './audio.js';
 import { AFX, AFX_CATS, AFX_PRESETS, afxDefaults, afxOf } from './dsp.js';
-import { Meter } from './meters.js';
+import { levelY, Meter } from './meters.js';
 import { lengthOf } from './model.js';
 import * as O from './ops.js';
 import { effects, HolderRows } from './props.js';
+import { holder, MASTER, volOf as fd, volY as fy } from './ride.js';
 import { askText, btn, iconBtn, numField, openMenu, popover, show, slider, toast } from './ui.js';
 import { loading } from './files.js';
+import { icon } from './icons.js';
 import { clamp, h, rafOnce, uid } from './util.js';
 
-const fy = (d) => clamp((d + 60) / 72, 0, 1) ** 2.2, fd = (k) => clamp(k, 0, 1) ** (1 / 2.2) * 72 - 60;
 export const dbText = (v) => (v <= -60 ? '無音' : `${v > 0 ? '+' : ''}${show(v, 0.1)}`);
-const MASTER = 'master';
-const holder = (s, id) => (id === MASTER ? s : s.tracks.find((t) => t.id === id));
 
 /** トラックや全体の音の設定を、クリップと同じ部品で並べる */
 const soundRows = (A, id) => new HolderRows(A, id, (s) => holder(s, id));
@@ -38,6 +37,13 @@ function fader({ label, get, set, done }) {
   return el;
 }
 
+/** スマホ用の、横に伸びる細いメーター */
+class Bar {
+  #now = [0, 0];
+  constructor() { this.el = h('div', { class: 'mxr-m', 'aria-hidden': 'true' }, h('b', null), h('b', null)); }
+  draw(v) { [0, 1].forEach((i) => { const q = (this.#now[i] = Math.max(v ? v[i] : 0, this.#now[i] * 0.86)); this.el.children[i].style.setProperty('--v', `${Math.round(levelY(20 * Math.log10(Math.max(1e-5, q))) * 1000) / 10}%`); }); }
+}
+
 export class MixerPanel {
   #sig = ''; #strips = new Map(); #lufs = null;
   constructor(A) {
@@ -49,6 +55,7 @@ export class MixerPanel {
     const go = rafOnce(() => this.update());
     for (const e of ['change', 'prefs', 'load']) A.store.on(e, go);
     A.on('meter', (m) => this.#meter(m));
+    A.player.on('time', rafOnce(() => { if (this.shown && A.s) for (const x of this.#strips.values()) x.follow(); }));
     this.#loud();
   }
   show() { this.shown = true; this.update(); }
@@ -57,7 +64,7 @@ export class MixerPanel {
   update() {
     const { A } = this, { s } = A;
     if (!this.shown || !s) return;
-    const list = O.tracksOf(s, 'a'), sig = s.id + list.map((t) => t.id).join();
+    const every = O.tracksOf(s, 'a'), used = every.filter((t) => t.clips.length), list = A.phone && used.length ? used : every, sig = s.id + list.map((t) => t.id).join();
     if (sig !== this.#sig) {
       this.#sig = sig; this.#strips.clear();
       this.strips.replaceChildren(...list.map((t) => this.#strip(t.id)));
@@ -68,24 +75,42 @@ export class MixerPanel {
 
   #strip(id) {
     const { A } = this, all = id === MASTER, get = () => holder(A.s, id);
-    const edit = (label, fn, tag) => A.edit(label, (q) => fn(holder(q, id)), { tag: tag && `mx:${id}${tag}` }), done = () => A.store.seal();
-    const fx = h('div', { class: 'slots' }), meter = new Meter({ scale: false }), vol = numField({ label: '音量', get: () => get().vol, set: (v) => edit('トラックの音量', (x) => { x.vol = v; }, 'vol'), done, min: -60, max: 12, step: 0.1, unit: 'dB', fmt: dbText });
-    const fade = fader({ label: '音量', get: () => get().vol, set: (v) => edit(all ? '全体の音量' : 'トラックの音量', (x) => { x.vol = v; }, 'vol'), done });
-    const pan = all ? null : slider({ label: '左右', min: -100, max: 100, step: 1, zero: 0, reset: 0, get: () => get().pan, set: (v) => edit('トラックの左右', (x) => { x.pan = v; }, 'pan'), done }), panN = all ? null : numField({ label: '左右', get: () => get().pan, set: (v) => edit('トラックの左右', (x) => { x.pan = v; }, 'pan'), done, min: -100, max: 100, step: 1, fmt: (v) => (v ? `${v < 0 ? '左' : '右'}${Math.abs(v)}` : '中央') });
+    const edit = (label, fn) => A.edit(label, (q) => fn(holder(q, id))), { rides } = A, at = (path) => ({ get: () => rides.value(id, path), set: (v) => rides.set(id, path, v), done: () => rides.done(id, path) });
+    const { phone } = A, fx = phone ? btn('eq', 'エフェクト', (e) => this.#add(id, e.currentTarget), { class: 'tiny' }) : h('div', { class: 'slots' }), meter = phone ? new Bar() : new Meter({ scale: false }), vol = numField({ label: '音量', ...at('vol'), min: -60, max: 12, step: 0.1, unit: 'dB', fmt: dbText });
+    const fade = phone ? slider({ label: '音量', min: -60, max: 12, step: 0.1, pos: fy, val: fd, zero: -60, reset: 0, ...at('vol'), set: (v) => rides.set(id, 'vol', Math.abs(v) < 0.8 ? 0 : v) }) : fader({ label: '音量', ...at('vol') });
+    const pan = all ? null : slider({ label: '左右', min: -100, max: 100, step: 1, zero: 0, reset: 0, ...at('pan') }), panN = all ? null : numField({ label: '左右', ...at('pan'), min: -100, max: 100, step: 1, fmt: (v) => (Math.round(v) ? `${v < 0 ? '左' : '右'}${Math.abs(Math.round(v))}` : '中央') });
+    // 時間といっしょに変えるための、時計の印と点のボタン
+    const say = (b, text, on) => { b.setAttribute('aria-label', text); b.dataset.tip = text; b.setAttribute('aria-pressed', String(on)); };
+    const watch = (path) => iconBtn('watch', '時間で変える', () => { const on = rides.on(id, path); rides.toggle(id, path); if (!on) toast('再生しながらつまみを動かすと、その動きが記録されます。'); }, { class: 'mini watch' }), wv = watch('vol'), wp = all ? null : watch('pan');
+    const dia = h('button', { type: 'button', class: 'ib mini dia', onclick: () => rides.key(id) }), prev = iconBtn('prevF', '前の点へ', () => rides.hop(id, -1), { class: 'mini' }), next = iconBtn('nextF', '次の点へ', () => rides.hop(id, 1), { class: 'mini' }), word = phone ? h('button', { type: 'button', class: 'mx-w', onclick: () => wv.click() }, '音量を時間で変える') : null, keys = h('div', { class: 'mx-k kf' }, wv, word, prev, dia, next);
+    const follow = (force = false) => {
+      const on = rides.on(id, 'vol'), onP = !all && rides.on(id, 'pan');
+      if (!on && !onP && !force) return;
+      fade.sync(); vol.sync(); pan?.sync(); panN?.sync();
+      if (!on && !onP) return;
+      const at = String(rides.at(id));
+      if (dia.dataset.at !== at) { dia.dataset.at = at; dia.innerHTML = icon(at === 'true' ? 'key' : 'keyO'); say(dia, at === 'true' ? 'この点を消す' : 'ここに点を打つ', at === 'true'); }
+    };
     const flag = (k, text, tip) => h('button', { type: 'button', class: 'tb ms', 'data-b': k === 'off' ? 'mute' : 'solo', 'data-tip': tip, 'aria-label': tip, onclick: () => edit(tip, (x) => { x[k] = !x[k]; }) }, text);
-    const name = h('button', { type: 'button', class: 'mx-name', 'data-tip': all ? null : 'ダブルクリックで名前を変える', ondblclick: () => !all && askText({ title: 'トラックの名前', value: get().name }).then((v) => v && edit('トラックの名前', (x) => { x.name = v; })) }, ''), ms = all ? null : h('div', { class: 'mx-ms' }, flag('off', 'M', 'ミュート'), flag('solo', 'S', 'ソロ（これだけ聞く）'));
-    const el = h('section', { class: 'mxs' + (all ? ' all' : ''), 'aria-label': all ? '全体' : 'トラック' }, name, fx, pan ? h('div', { class: 'mx-pan' }, pan, panN) : h('div', { class: 'mx-pan' }, h('small', null, '仕上がりの音')), ms, h('div', { class: 'mx-f' }, fade, meter.el), vol);
+    const name = h('button', { type: 'button', class: 'mx-name', 'data-tip': all ? null : 'ダブルクリックで名前を変える', [phone ? 'onclick' : 'ondblclick']: () => !all && askText({ title: 'トラックの名前', value: get().name }).then((v) => v && edit('トラックの名前', (x) => { x.name = v; })) }, ''), ms = all ? null : h('div', { class: 'mx-ms' }, flag('off', 'M', 'ミュート'), flag('solo', 'S', 'ソロ（これだけ聞く）'));
+    const el = phone ? h('section', { class: 'mxr' + (all ? ' all' : ''), 'aria-label': all ? '全体' : 'トラック' }, h('div', { class: 'mxr-h' }, name, ms, fx, vol), h('div', { class: 'mxr-f' }, fade, meter.el), h('div', { class: 'mxr-k' }, keys, pan && h('div', { class: 'mxr-p' }, h('small', null, '左右'), pan, panN, h('div', { class: 'kf' }, wp)))) : h('section', { class: 'mxs' + (all ? ' all' : ''), 'aria-label': all ? '全体' : 'トラック' }, name, fx, pan ? h('div', { class: 'mx-pan' }, pan, h('div', { class: 'kf' }, wp, panN)) : h('div', { class: 'mx-pan' }, h('small', null, '仕上がりの音')), ms, h('div', { class: 'mx-f' }, fade, meter.el), vol, keys);
     let was = null;
     const sync = () => {
       const t = get();
       if (!t) return;
       name.textContent = all ? '全体' : t.name;
-      fade.sync(); vol.sync(); pan?.sync(); panN?.sync();
+      const on = rides.on(id, 'vol'), onP = !all && rides.on(id, 'pan');
+      say(wv, on ? '音量の動きをやめる' : '音量を時間で変える', on);
+      if (wp) say(wp, onP ? '左右の動きをやめる' : '左右を時間で変える', onP);
+      for (const b of [prev, dia, next]) b.hidden = !on && !onP;
+      if (word) word.hidden = on || onP;
+      el.classList.toggle('keyed', on || onP);
+      follow(true);
       if (ms) { ms.children[0].setAttribute('aria-pressed', String(!!t.off)); ms.children[1].setAttribute('aria-pressed', String(!!t.solo)); }
       const sig = JSON.stringify(t.afx.map((e) => [e.id, e.type, e.on]));
-      if (sig !== was) { was = sig; fx.replaceChildren(...t.afx.map((e) => h('button', { type: 'button', class: 'slot' + (e.on === false ? ' off' : ''), 'data-tip': `${afxOf(e.type)?.name}（押すと設定）`, onclick: (ev) => this.#settings(id, ev.currentTarget) }, afxOf(e.type)?.name.replace(/（.*/, '') || '？')), h('button', { type: 'button', class: 'slot add', onclick: (ev) => this.#add(id, ev.currentTarget) }, t.afx.length ? '＋' : '＋ 追加')); }
+      if (phone) { const n = t.afx.filter((e) => e.on !== false).length; fx.lastChild.textContent = n ? `エフェクト ${n}` : 'エフェクト'; fx.setAttribute('aria-pressed', String(!!n)); } else if (sig !== was) { was = sig; fx.replaceChildren(...t.afx.map((e) => h('button', { type: 'button', class: 'slot' + (e.on === false ? ' off' : ''), 'data-tip': `${afxOf(e.type)?.name}（押すと設定）`, onclick: (ev) => this.#settings(id, ev.currentTarget) }, afxOf(e.type)?.name.replace(/（.*/, '') || '？')), h('button', { type: 'button', class: 'slot add', onclick: (ev) => this.#add(id, ev.currentTarget) }, t.afx.length ? '＋' : '＋ 追加')); }
     };
-    this.#strips.set(id, { el, sync, meter });
+    this.#strips.set(id, { el, sync, meter, follow });
     return el;
   }
   #add(id, at) {
@@ -129,10 +154,11 @@ export class MixerPanel {
     for (let i = 0; i < 3 && Math.abs(goal - r.lufs) > 0.3; i++) {
       const up = goal - r.lufs, soft = used || r.peak + up > -1;
       A.edit('全体の音量をそろえる', (q) => {
-        if (!soft) { q.vol = Math.round(clamp(q.vol + up, -60, 12) * 10) / 10; return; }
+        const turn = (v) => Math.round(clamp(v + up, -60, 12) * 10) / 10;
+        if (!soft) { q.vol = turn(q.vol); for (const k of q.k?.vol || []) k.v = turn(k.v); return; }
         let e = q.afx.findLast((x) => x.type === 'limit' && x.on !== false);
         if (!e || q.afx.at(-1) !== e) { e = { id: uid(), type: 'limit', on: true, p: { ...afxDefaults('limit'), gain: 0 } }; q.afx.push(e); }
-        e.p.top = clamp(Math.round((-1 - q.vol) * 10) / 10, -24, 0); e.p.gain = Math.round(clamp(e.p.gain + up, 0, 24) * 10) / 10;
+        e.p.top = clamp(Math.round((-1 - (q.k?.vol ? Math.max(...q.k.vol.map((k) => k.v)) : q.vol)) * 10) / 10, -24, 0); e.p.gain = Math.round(clamp(e.p.gain + up, 0, 24) * 10) / 10;
       }, { tag: 'fitall' });
       used ||= soft;
       const next = await this.measure();
