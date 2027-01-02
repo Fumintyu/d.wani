@@ -39,6 +39,10 @@ in vec2 uv; out vec4 o;
 uniform sampler2D tex; uniform vec2 res;
 ${COMMON}`;
 
+/** なめらかに、くっきり読む（拡大や半端なずれでも、ぼけにくい） */
+export const SHARP = `vec4 cub(vec2 p){ vec2 s = vec2(textureSize(tex,0)), q = p*s-.5, i = floor(q), f = q-i, a = f*(-.5+f*(1.-.5*f)), b = 1.+f*f*(-2.5+1.5*f), c = f*(.5+f*(2.-1.5*f)), d = f*f*(-.5+.5*f), g = b+c, m = (i+.5+c/g)/s, l = (i-.5)/s, r = (i+2.5)/s;
+  return max(vec4(0.), (texture(tex,vec2(m.x,l.y))*g.x*a.y+texture(tex,vec2(l.x,m.y))*a.x*g.y+texture(tex,m)*g.x*g.y+texture(tex,vec2(r.x,m.y))*d.x*g.y+texture(tex,vec2(m.x,r.y))*g.x*d.y)/(g.x*a.y+a.x*g.y+g.x*g.y+d.x*g.y+g.x*d.y)); }`;
+
 export class Gpu {
   #progs = new Map();
   #pool = new Map(); // 'w×h' → 空いている描きこみ先
@@ -250,6 +254,7 @@ export class Gpu {
         case gl.FLOAT_VEC2: gl.uniform2fv(at.at, v); break;
         case gl.FLOAT_VEC3: gl.uniform3fv(at.at, v); break;
         case gl.FLOAT_VEC4: gl.uniform4fv(at.at, v); break;
+        case gl.FLOAT_MAT2: gl.uniformMatrix2fv(at.at, false, v); break;
         case gl.FLOAT_MAT3: gl.uniformMatrix3fv(at.at, false, v); break;
       }
     };

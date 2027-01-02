@@ -90,7 +90,7 @@ export class Rows {
     const { min = -Infinity, max = Infinity, step = 1, k = 1, key = true, slide = Number.isFinite(min) && Number.isFinite(max), log = false, def } = o, put = (v) => this.set(path, v / k, name), get = () => { const v = this.get(path); return v === undefined ? null : v * k; };
     const n = numField({ label: name, get, set: put, done: this.done, min, max, step, unit: o.unit, fmt: o.fmt, parse: o.parse, text: o.text, speed: o.speed || (Number.isFinite(max - min) ? Math.max(step, (max - min) / 400) : step) });
     const [a, b] = Array.isArray(slide) ? slide : [min, max], s = slide && slider({ label: name, get, set: put, done: this.done, min: a, max: b, step, log, reset: def === undefined ? undefined : def * k, zero: o.zero, track: o.track, pos: o.pos, val: o.val });
-    return this.line(name, [s, n], { paths: key ? [path] : null, def, tip: o.tip, cls: s ? 'slide' : '', min: min / k, max: max / k });
+    return this.line(name, [s, n], { paths: key ? [path] : null, def: key ? def : undefined, tip: o.tip, cls: s ? 'slide' : '', min: min / k, max: max / k });
   }
   /** 横と縦のように、2つで1組の数値 */
   pair(paths, name, { names = ['X', 'Y'], unit = '', step = 1, k = [1, 1], min = -Infinity, max = Infinity, def, set } = {}) {
@@ -104,7 +104,7 @@ export class Rows {
 
   /** エフェクトの設定1つ。def は fx.js・dsp.js の p の項目 */
   param(x, path) {
-    if (x.type === 'num') return this.num(path, x.name, { min: x.min, max: x.max, step: x.step, unit: x.unit, log: x.log, def: x.def, zero: x.min < 0 && x.max > 0 ? 0 : undefined });
+    if (x.type === 'num') return this.num(path, x.name, { key: !x.fixed, min: x.min, max: x.max, step: x.step, unit: x.unit, log: x.log, def: x.def, zero: x.min < 0 && x.max > 0 ? 0 : undefined });
     if (x.type === 'bool') return this.line(x.name, check({ label: x.name, get: () => !!(this.get(path) ?? x.def), set: (v) => this.set(path, v, x.name), done: this.done }), { paths: [path], def: x.def });
     if (x.type === 'color') return this.color(path, x.name, { def: x.def });
     if (x.type === 'choice') return this.line(x.name, select({ label: x.name, items: x.items.map((n, i) => [i, n]), get: () => this.get(path) ?? x.def, set: (v) => this.set(path, v, x.name), done: this.done }), { def: x.def, paths: [path], cls: 'wide', graph: false });
@@ -398,6 +398,7 @@ export function effects(R, kind, list, { title, of, add }) {
       const el = R.sec(path, def.name, () => {
         if (e.type === 'color') R.buttons(btn('palette', 'カラーパネルで調整する', () => A.emit('open', 'color'), { class: 'tiny' }));
         else for (const x of def.p) R.param(x, `${path}.p.${x.k}`);
+        if (def.made) { if (!e.d) R.note('まだカメラの動きを調べていません。', 'dim'); R.buttons(btn(def.made, e.d ? '調べ直す' : '調べる', () => A.emit('auto', def.made, { ids: [R.id] }), { class: 'tiny' })); }
         if (pts) R.buttons(btn('target', '画面の上で位置を決める', () => A.pm.setMode(A.pm.mode?.fx === e.id && !A.pm.mode.mask ? null : { id: R.id, fx: e.id }), { class: 'tiny' }));
         if (kind === 'fx') masks(R, e.mask, `${path}.mask`, e.id);
         if (['comp', 'limit', 'gate', 'level'].includes(e.type)) { const m = h('div', { class: 'grbar' }, h('small', null, 'おさえている量'), h('i', null)); m.sync = () => {}; m.dataset.gr = e.id; R.add(m, null); }

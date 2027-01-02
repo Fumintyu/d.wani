@@ -3,13 +3,14 @@
 // 流れ … 素材をテクスチャにする → 中にかけるエフェクト → 切り抜き・マスク → 外にかけるエフェクト（影など）
 //        → 置き場所に合わせて変形 → 下の絵に重ねる
 
-import { Gpu } from './gpu.js';
+import { Gpu, SHARP } from './gpu.js';
 import { applyFx, blur, fxDefaults, fxOf } from './fx.js';
 import { Grader } from './grade.js';
-import { seqOf } from './model.js';
+import { seqOf, srcAt } from './model.js';
 import { charMotion, wholeMotion } from './motion.js';
 import { baseOf, captionsAt, fitted, frameOf, innerFrame, matrixOf, sceneAt, stateAt } from './scene.js';
 import { pathInto, shapeSprite } from './shape.js';
+import { stabAt } from './stab.js';
 import { gradient, textSprite } from './text.js';
 import { exact } from './time.js';
 import { applyTrans } from './trans.js';
@@ -19,8 +20,7 @@ const COPY = 'void main(){ o = texture(tex, uv); }';
 const PAD = 'uniform vec4 r; void main(){ vec2 q = (uv-r.xy)/r.zw, e = step(0., q)*step(q, vec2(1.)); o = texture(tex, q)*e.x*e.y; }';
 // 置き場所に合わせて変形する。ふちのギザギザを消し、切り抜きもここで行う
 const PLACE = `uniform vec4 crop, box; uniform float op, cf, cubic; uniform bool edge, cut;
-vec4 cub(vec2 p){ vec2 s = vec2(textureSize(tex,0)), q = p*s-.5, i = floor(q), f = q-i, a = f*(-.5+f*(1.-.5*f)), b = 1.+f*f*(-2.5+1.5*f), c = f*(.5+f*(2.-1.5*f)), d = f*f*(-.5+.5*f), g = b+c, m = (i+.5+c/g)/s, l = (i-.5)/s, r = (i+2.5)/s;
-  return max(vec4(0.), (texture(tex,vec2(m.x,l.y))*g.x*a.y+texture(tex,vec2(l.x,m.y))*a.x*g.y+texture(tex,m)*g.x*g.y+texture(tex,vec2(r.x,m.y))*d.x*g.y+texture(tex,vec2(m.x,r.y))*g.x*d.y)/(g.x*a.y+a.x*g.y+g.x*g.y+d.x*g.y+g.x*d.y)); }
+${SHARP}
 void main(){ vec4 c = cubic > .5 ? cub(uv) : texture(tex,uv); vec2 w = max(fwidth(uv), 1e-7);
   if (edge) { vec2 e = clamp(min(uv,1.-uv)/w+.5, 0., 1.); c *= e.x*e.y; }
   if (cut) { vec2 q = (uv-box.xy)/box.zw; vec4 d = vec4(q-crop.xy, crop.zw-q)/(w/box.zw).xyxy+.5; if (cf > 0.) d = vec4(q-crop.xy, crop.zw-q)/vec2(cf, cf*res.x*box.z/(res.y*box.w)).xyxy; vec4 e = clamp(d, 0., 1.); if (crop.x <= 0.) e.x = 1.; if (crop.y <= 0.) e.y = 1.; if (crop.z >= 1.) e.z = 1.; if (crop.w >= 1.) e.w = 1.; if (cf > 0.) e = e*e*(3.-2.*e); c *= e.x*e.y*e.z*e.w; }
@@ -251,7 +251,8 @@ export class Renderer {
     if (need > 0) l = this.#pad(l, need);
     const sec = Math.max(0, (f - raw.f) / exact(s.fps));
     const at = (d) => { const q = stateAt(raw, f + d).fx?.find((y) => y.id === e.id); return { ...p, ...q?.p }; };
-    const t = applyFx(g, { ...l, time: sec, frame: f }, def, p, { lut: (id) => this.#grade.cube(id), grade: (a, b) => this.#grade.apply(a, b), at, moving: Object.keys(raw.k).some((k) => k.startsWith(`fx.${e.id}.`)) });
+    const stab = e.d && (() => { const fps = exact(s.fps), u = srcAt(raw, 0), v = srcAt(raw, raw.n / fps); return stabAt(e.d, p, { src: srcAt(raw, sec), from: Math.min(u, v), to: Math.max(u, v), ratio: l.bh / l.bw }); });
+    const t = applyFx(g, { ...l, time: sec, frame: f }, def, p, { stab, lut: (id) => this.#grade.cube(id), grade: (a, b) => this.#grade.apply(a, b), at, moving: Object.keys(raw.k).some((k) => k.startsWith(`fx.${e.id}.`)) });
     if (!t) return l;
     if (e.mask?.length) {
       const k = this.#mask(e.mask, l), d = g.target(l.w, l.h);

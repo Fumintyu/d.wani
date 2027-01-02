@@ -797,3 +797,35 @@ dialog:focus { outline: none; }
   .home.has-past .hero { position: sticky; top: 0; }
   .home.has-past .tongue { padding: 44px 12px 42px; }
 }
+
+/* ---- 自動処理 ---- */
+.dialog.auto { width: min(640px, calc(100vw - 24px)); }
+.dialog.auto.wide { width: min(860px, calc(100vw - 24px)); }
+.auto .dialog-b > .note { margin-bottom: 8px; }
+.au-graph { display: block; width: 100%; margin: 8px 0; border-radius: 7px; background: #131a17; cursor: pointer; }
+.au-sum { margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: var(--up); font-weight: 600; }
+.au-v { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--sub); }
+.au-strip { display: flex; gap: 6px; min-height: 76px; margin: 8px 0; padding: 6px; overflow-x: auto; border-radius: 7px; background: #131a17; }
+.au-pic { flex: none; display: grid; gap: 2px; justify-items: center; border-radius: 5px; }
+.au-pic canvas { border-radius: 4px; }
+.au-pic small { color: var(--dim); font-size: 10px; font-variant-numeric: tabular-nums; }
+.au-pic:hover small { color: var(--ink); }
+.au-list { display: grid; gap: 2px; max-height: 260px; margin: 8px 0; overflow: auto; }
+.au-item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 3px 10px; border-radius: 7px; background: var(--panel2); }
+.au-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-item em { flex: 0 0 62px; font-style: normal; text-align: right; color: #ffd08a; }
+.au-item em.good { color: #8fd8a8; }
+.au-item em.bad { color: #ffab9f; }
+.au-frame { position: relative; width: fit-content; max-width: 100%; margin: 6px auto 10px; cursor: crosshair; touch-action: none; user-select: none; }
+.au-frame canvas { display: block; max-width: 100%; max-height: min(430px, 50vh); border-radius: 6px; }
+.au-box { position: absolute; border: 2px solid var(--eye); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .6); cursor: move; }
+.au-box.round { border-radius: 50%; }
+.au-box i { position: absolute; width: 13px; height: 13px; border: 2px solid #1b2420; border-radius: 50%; background: var(--eye); }
+.au-box i::before { content: ''; position: absolute; inset: -11px; }
+.au-box .c-tl { left: -8px; top: -8px; cursor: nwse-resize; } .au-box .c-tr { right: -8px; top: -8px; cursor: nesw-resize; }
+.au-box .c-bl { left: -8px; bottom: -8px; cursor: nesw-resize; } .au-box .c-br { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.au-word { min-height: 54px; padding: 12px; text-align: center; font-size: 17px; }
+.chip-job { position: fixed; right: 14px; bottom: 14px; z-index: 60; display: flex; align-items: center; gap: 10px; max-width: min(460px, calc(100vw - 28px)); padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 26px rgba(0, 0, 0, .45); font-size: 12px; }
+.chip-job span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-job i { flex: 0 0 90px; height: 5px; border-radius: 3px; background: var(--up); overflow: hidden; }
+.chip-job b { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #ff6a5c, #ffd94a); }

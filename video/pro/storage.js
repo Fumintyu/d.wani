@@ -49,6 +49,7 @@ export async function removeProject(id) {
 }
 
 export const getMedia = (id) => run('media', 'readonly', (s) => s.get(id));
+export const removeMedia = (id) => run('media', 'readwrite', (s) => s.delete(id));
 export const putMedia = ({ id, name, blob }) => run('media', 'readwrite', (s) => s.put({ id, name, blob, addedAt: Date.now() }));
 
 // ---- 自動バックアップ ------------------------------------------------------

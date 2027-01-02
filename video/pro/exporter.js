@@ -53,7 +53,7 @@ async function prepareAudio(codec, bps) {
 }
 
 /** 書き出したデータを、少しずつBlobにためる。長い動画でもメモリを使いすぎない */
-function blobTarget() {
+export function blobTarget() {
   let parts = [];
   const put = (start, blob) => {
     const end = start + blob.size, next = [];

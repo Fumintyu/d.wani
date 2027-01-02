@@ -128,8 +128,8 @@ export function makeCmds(A) {
     ['rec', '声を録音する…', null, () => A.emit('rec'), { icon: 'mic' }], ['cam', '画面やカメラを録画する…', null, () => A.emit('cam'), { icon: 'rec' }],
   ]);
   add('自動', [
-    ['silence', '無音の部分を自動で切る…', null, () => A.emit('auto', 'silence'), { icon: 'sparkle', on: any }], ['scenes', '場面の変わり目で切る…', null, () => A.emit('auto', 'scenes'), { icon: 'scissors', on: () => store.clips.some((c) => c.kind === 'video') }], ['beats', '音楽の拍にマーカーを打つ…', null, () => A.emit('auto', 'beats'), { icon: 'beat', on: any }],
-    ['track', '動くものを追いかける…', null, () => A.emit('auto', 'track'), { icon: 'track', on: () => store.main?.kind === 'video' }], ['stab', '手ぶれをおさえる…', null, () => A.emit('auto', 'stab'), { icon: 'stab', on: () => store.main?.kind === 'video' }], ['duck', '話している間だけ音楽を小さくする…', null, () => A.emit('auto', 'duck'), { icon: 'volume', on: any }],
+    ['silence', '無音の部分を自動で切る…', null, () => A.emit('auto', 'silence'), { icon: 'sparkle', on: any }], ['scenes', '場面の変わり目で切る…', null, () => A.emit('auto', 'scenes'), { icon: 'scissors', on: () => store.clips.some((c) => c.kind === 'video') || !!store.s?.tracks.find((t) => t.id === store.s.tv)?.clips.some((c) => c.kind === 'video') }], ['beats', '音楽の拍にマーカーを打つ…', null, () => A.emit('auto', 'beats'), { icon: 'beat', on: any }],
+    ['track', '動くものを追いかける・くっつける…', null, () => A.emit('auto', 'track'), { icon: 'track', on: () => !!store.main && isVisual(store.main) && store.main.kind !== 'adjust' }], ['stab', '手ぶれをおさえる…', null, () => A.emit('auto', 'stab'), { icon: 'stab', on: () => store.main?.kind === 'video' }], ['duck', '話している間だけ音楽を小さくする…', null, () => A.emit('auto', 'duck'), { icon: 'volume', on: any }],
     ['autocap', '話している所に字幕の枠を作る…', null, () => A.emit('auto', 'caps'), { icon: 'cc', on: any }], ['syncA', '音で位置を合わせる（別録り・複数カメラ）', null, () => A.emit('auto', 'sync'), { icon: 'sync', on: () => store.sel.size > 1 }], ['reframe', 'たて動画・正方形に作りかえる…', null, () => A.emit('auto', 'reframe'), { icon: 'ratio', on: any }], ['proxy', '軽いコピーを作って動きをなめらかに…', null, () => A.emit('auto', 'proxy'), { icon: 'speed', on: () => store.medias.size > 0 }],
   ]);
   add('表示', [

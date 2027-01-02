@@ -63,7 +63,7 @@ export async function replaceMedia(A, media = null) {
       if (c.kind === 'audio' && !m.hasAudio) { if (!sound) t.clips.splice(t.clips.indexOf(c), 1); continue; }
       const old = A.store.media(c0.media)?.name?.replace(/\.[^.]+$/, '');
       if (!c.name || c.name === old || c.name === A.store.media(c0.media)?.name) c.name = m.name.replace(/\.[^.]+$/, '');
-      c.media = m.id;
+      c.media = m.id; for (const e of c.fx || []) delete e.d; // 手ぶれの調べは、この動画には合わない
       if (c.kind !== 'audio') {
         if (m.kind === 'image' && c.kind === 'video') { c.kind = 'image'; for (const k of ['in', 'speed', 'rev', 'ramp']) delete c[k]; } else if (m.kind === 'video' && c.kind === 'image') Object.assign(c, { kind: 'video', in: 0, speed: 1, rev: false, ramp: null });
       }

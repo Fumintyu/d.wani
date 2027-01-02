@@ -31,7 +31,7 @@ const lineK = (path, v) => (path === 'vol' ? volY(v) : clamp(v / 100, 0, 1)), li
 export const lineText = (path, v) => (path === 'vol' ? (v <= -60 ? '無音' : `${v > 0 ? '+' : ''}${v.toFixed(1)}dB`) : `${Math.round(v)}%`);
 
 /** 音の大きさ（0〜1）。入れ子のシーケンスは、中の音から求める */
-function peakOf(A, c, s, ch, u0, u1, depth = 0) {
+export function peakOf(A, c, s, ch, u0, u1, depth = 0) {
   let a = srcAt(c, u0), b = srcAt(c, u1);
   if (b < a) [a, b] = [b, a];
   if (c.media) { const m = A.store.medias.get(c.media); return m?.peaks ? m.peaks.max(ch, Math.max(0, a), b) : 0; }

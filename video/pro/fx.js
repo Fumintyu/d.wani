@@ -5,6 +5,7 @@
 //  pad   … 絵の外側へはみ出す幅。その分だけ余白を足してから計算する
 //  anim  … 何も動かさなくても時間で変わるもの
 
+import { SHARP } from './gpu.js';
 import { GRADE } from './grade.js';
 
 const num = (k, name, min, max, def, unit = '', step = 1) => ({ k, name, type: 'num', min, max, def, unit, step });
@@ -133,6 +134,9 @@ export const FX = [
   // 変形・ゆがみ
   { id: 'shake', cat: '変形・ゆがみ', name: '画面ゆれ', en: 'camera shake wiggle 手ぶれ 地震', anim: true, p: [num('amt', '強さ', 0, 200, 25), num('sp', '速さ', 0.5, 30, 8, '', 0.5), num('rot', '回転', 0, 20, 1.2, '°', 0.1), on('zoom', 'ふちが見えないように拡大', true)], pad: (p, x) => (x.solid ? 0 : p.amt),
     glsl: 'float sm(float t, float s){ return noise(vec2(t,s))*2.-1.; } vec4 fx(vec2 uv){ float t = time*p_sp; vec2 m = box.xy+box.zw*.5, d = vec2(sm(t,3.7)+sm(t*2.1,9.1)*.5, sm(t,21.3)+sm(t*2.1,33.)*.5)*p_amt*U*.66; float a = sm(t*.8,55.)*p_rot*PI/180., z = p_zoom > .5 ? 1.+p_amt*U*2./min(res.x*box.z,res.y*box.w)+abs(p_rot)*.03 : 1.; vec2 q = (rot(a)*((uv-m)*res)/z+d/z)/res+m; return p_zoom > .5 ? texture(tex,q) : at(q); }' },
+  { id: 'stab', cat: '変形・ゆがみ', name: '手ぶれ補正', en: 'stabilizer warp 手振れ', made: 'stab', p: [pick('mode', '動き', ['なめらかにする', 'その場に固定（三脚のように）']), { ...num('sm', 'なめらかさ', 0, 100, 45, '%'), fixed: true }, pick('edge', 'ふち', ['拡大して隠す', '透明のまま', '鏡のように埋める']), { ...num('cap', '拡大の上限', 100, 200, 130, '%'), fixed: true }],
+    run: (g, l, p, x) => { const c = x.stab?.(); if (!c) return null; const s = Math.sin(c.a), n = Math.cos(c.a);
+      return g.draw('stab', `uniform vec4 box; uniform vec2 c; uniform mat2 m; uniform float z, k; uniform int edge; ${SHARP} void main(){ vec2 s = res*box.zw, q = m*(((uv-box.xy)/box.zw-.5)*s/z-c*s.x)/k, p = q/s+.5, d = min(p,1.-p)*s+.5; if (edge == 2) p = 1.-abs(1.-mod(p,2.)); o = cub(p*box.zw+box.xy); if (edge == 1) o *= clamp(min(d.x,d.y),0.,1.); }`, { tex: l.t, box: l.box, c: [c.x, c.y], m: [n, -s, s, n], z: c.zoom, k: c.k, edge: p.edge }, g.target(l.w, l.h)); } },
   { id: 'xf', cat: '変形・ゆがみ', name: 'トランスフォーム（ブレつき）', en: 'transform motion blur モーションブラー', p: [num('x', '位置 X', -200, 200, 0, '%', 0.1), num('y', '位置 Y', -200, 200, 0, '%', 0.1), num('sc', 'スケール', 0, 1000, 100, '%'), ang('rot', '回転', 0, -3600, 3600), num('skew', '歪曲', -80, 80, 0, '°'), num('op', '不透明度', 0, 100, 100, '%'), num('sh', 'シャッター角度（ブレ）', 0, 720, 180, '°')],
     run: (g, l, p, x) => { const d = g.clear(g.target(l.w, l.h)), n = p.sh > 0 && x.moving ? 16 : 1;
       for (let i = 0; i < n; i++) { const q = n > 1 ? x.at(((i + 0.5) / n - 0.5) * (p.sh / 360)) : p, s = Math.max(1e-4, q.sc / 100), a = (q.rot * Math.PI) / 180;

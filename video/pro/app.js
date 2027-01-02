@@ -276,6 +276,7 @@ export class App extends Emitter {
   addFx(type, ids = [...this.sel], p = {}) {
     const def = fxOf(type), list = this.#take(ids, (c) => isVisual(c));
     if (!def || !list.length) { toast('エフェクトをつけたい映像を選んでください。'); return null; }
+    if (def.made) { const v = list.filter((x) => O.find(this.s, x).c.kind === 'video'); if (!v.length) { toast(`${def.name}は、動画につけられます。`); return null; } this.emit('auto', def.made, { ids: v }); return null; }
     let id;
     this.edit(`${def.name}を追加`, (q) => { for (const x of list) { const c = O.find(q, x)?.c; if (!c) continue; if (type === 'color' && c.fx.some((e) => e.type === 'color')) { Object.assign(c.fx.find((e) => e.type === 'color').p, p); continue; } c.fx.push({ id: (id = uid()), type, on: true, p: { ...fxDefaults(type), ...structuredClone(p) } }); } });
     prefs.recentFx = [type, ...prefs.recentFx.filter((x) => x !== type)].slice(0, 12);
