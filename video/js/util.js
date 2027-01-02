@@ -6,12 +6,10 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-5);
 
 /** 画面の更新やボタンの反応を止めないよう、いったんブラウザへ処理を返す */
-export const yieldToUI = (() => {
-  const ch = new MessageChannel();
-  const waiting = [];
-  ch.port1.onmessage = () => waiting.shift()?.();
-  return () => new Promise((r) => { waiting.push(r); ch.port2.postMessage(0); });
-})();
+export const yieldToUI = () => new Promise((r) => { channel(); waiting.push(r); ch.port2.postMessage(0); });
+const waiting = [];
+let ch = null;
+function channel() { if (!ch) { ch = new MessageChannel(); ch.port1.onmessage = () => waiting.shift()?.(); } }
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -73,8 +71,8 @@ export class Emitter {
     this.#map.get(type).add(fn);
     return () => this.#map.get(type).delete(fn);
   }
-  emit(type, data) {
-    for (const fn of [...(this.#map.get(type) || [])]) fn(data);
+  emit(type, ...data) {
+    for (const fn of [...(this.#map.get(type) || [])]) fn(...data);
   }
 }
 

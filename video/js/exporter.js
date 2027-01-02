@@ -1,52 +1,49 @@
-// 完成した動画をファイルに書き出す。全部この端末の中で行う。
+// 完成した動画・音声・画像をファイルに書き出す。全部この端末の中で行う。
 
 import * as MB from '../vendor/mediabunny.min.mjs';
-import { Mixer, RATE } from './audio.js';
-import { free } from './media.js';
-import { srcTime, visibleAt } from './project.js';
-import { neededSide, Renderer } from './render.js';
-import { loadFont } from './text.js';
-import { clamp, makeCanvas, sleep, yieldToUI } from './util.js';
+import { measure, Mixer, RATE } from './audio.js';
+import { whenFontsReady } from './fonts.js';
+import { encodeGif } from './gif.js';
+import { free, supply } from './media.js';
+import { lengthOf } from './model.js';
+import { Renderer } from './render.js';
+import { gather, needed, sourceTime } from './scene.js';
+import { exact } from './time.js';
+import { clamp, makeCanvas, sleep, uid, yieldToUI } from './util.js';
 
-export const SIZES = [
-  { id: 480, name: '480p', note: '軽い' },
-  { id: 720, name: '720p', note: 'ふつう' },
-  { id: 1080, name: '1080p', note: 'きれい' },
-  { id: 2160, name: '4K', note: 'くっきり' },
+export const SHORTS = [
+  { id: 480, name: '480p', note: '軽い' }, { id: 720, name: '720p', note: 'ふつう' }, { id: 1080, name: '1080p', note: 'きれい' },
+  { id: 1440, name: '1440p', note: 'とてもきれい' }, { id: 2160, name: '4K', note: 'くっきり' },
 ];
-export const QUALITIES = [
-  { id: 'light', name: '軽さ優先', bpp: 0.055 },
-  { id: 'std', name: '標準', bpp: 0.1 },
-  { id: 'high', name: '画質優先', bpp: 0.18 },
+export const QUALITIES = [{ id: 'light', name: '軽さ優先', bpp: 0.055 }, { id: 'std', name: '標準', bpp: 0.1 }, { id: 'high', name: '画質優先', bpp: 0.18 }, { id: 'max', name: '最高画質', bpp: 0.32 }];
+/** 書き出せる形式。audio は組み合わせる音声の形式 */
+export const FORMATS = [
+  { id: 'mp4', name: 'MP4（H.264）', note: 'どこでも再生できる', ext: 'mp4', mime: 'video/mp4', video: 'avc', audio: 'aac', eff: 1 },
+  { id: 'hevc', name: 'MP4（H.265）', note: '同じ画質で軽い', ext: 'mp4', mime: 'video/mp4', video: 'hevc', audio: 'aac', eff: 0.65 },
+  { id: 'av1', name: 'MP4（AV1）', note: 'いちばん軽い。書き出しは遅め', ext: 'mp4', mime: 'video/mp4', video: 'av1', audio: 'aac', eff: 0.55 },
+  { id: 'mov', name: 'MOV（H.264）', note: 'ほかの編集ソフト向け', ext: 'mov', mime: 'video/quicktime', video: 'avc', audio: 'aac', eff: 1 },
+  { id: 'webm', name: 'WebM（VP9）', note: '背景を透明にもできる', ext: 'webm', mime: 'video/webm', video: 'vp9', audio: 'opus', eff: 0.75, alpha: true },
+  { id: 'gif', name: 'GIFアニメ', note: '短い動画をスタンプなどに', ext: 'gif', mime: 'image/gif', still: true },
+  { id: 'wav', name: '音声だけ（WAV）', note: '音質そのまま', ext: 'wav', mime: 'audio/wav', audio: 'pcm-s16', only: 'audio' },
+  { id: 'm4a', name: '音声だけ（M4A）', note: '軽い', ext: 'm4a', mime: 'audio/mp4', audio: 'aac', only: 'audio' },
 ];
-export const AUDIO_BPS = 192000;
+export const formatOf = (id) => FORMATS.find((x) => x.id === id);
+export const AUDIO_BPS = [128000, 192000, 256000, 320000];
 
 /** 短い辺が short になる書き出しサイズ（動画の決まりで偶数にそろえる） */
-export function outSize(p, short) {
-  const k = short / Math.min(p.w, p.h);
-  return { w: Math.round((p.w * k) / 2) * 2, h: Math.round((p.h * k) / 2) * 2 };
-}
-export const videoBps = (w, h, fps, q) =>
-  Math.round(w * h * Math.min(fps, 30 + (fps - 30) * 0.5) * QUALITIES.find((x) => x.id === q).bpp);
+export function outSize(s, short) { const k = short / Math.min(s.w, s.h); return { w: Math.round((s.w * k) / 2) * 2, h: Math.round((s.h * k) / 2) * 2 }; }
+export const videoBps = (w, h, fps, q, fmt = FORMATS[0]) => Math.round(w * h * Math.min(fps, 30 + (fps - 30) * 0.5) * (QUALITIES.find((x) => x.id === q)?.bpp || 0.1) * (fmt.eff || 1));
 
 /** 1秒あたりのデータ量（ビット）で画質を指定する */
 const rate = (bps) => new MB.Quality({ bitrate: Math.round(bps) });
-
-const videoOk = (codec, w, h, fps, bps) =>
-  MB.canEncodeVideo(codec, { width: w, height: h, frameRate: fps, quality: rate(bps) }).catch(() => false);
-
-/** この端末で使える形式を選ぶ。ふつうはMP4（H.264）。だめならWebM */
-export async function pickFormat(w, h, fps, bps) {
-  if (await videoOk('avc', w, h, fps, bps)) return { ext: 'mp4', mime: 'video/mp4', video: 'avc', audio: 'aac' };
-  for (const c of ['vp9', 'vp8', 'av1']) if (await videoOk(c, w, h, fps, bps)) return { ext: 'webm', mime: 'video/webm', video: c, audio: 'opus' };
-  return null;
-}
+export const videoOk = (codec, w, h, fps, bps) => MB.canEncodeVideo(codec, { width: w, height: h, frameRate: fps, quality: rate(bps) }).catch(() => false);
 
 let aac = null;
 /** AACの変換機能がないブラウザ（FirefoxやLinuxなど）では、付属のものを使う */
-async function prepareAudio(codec) {
+async function prepareAudio(codec, bps) {
+  if (codec.startsWith('pcm')) return true;
   if (codec === 'aac' && aac) return aac;
-  if (await MB.canEncodeAudio(codec, { numberOfChannels: 2, sampleRate: RATE, quality: rate(AUDIO_BPS) })) return true;
+  if (await MB.canEncodeAudio(codec, { numberOfChannels: 2, sampleRate: RATE, quality: rate(bps) })) return true;
   if (codec !== 'aac') return false;
   // canEncodeAudio は一度目の結果を覚えているので、登録したあとに聞き直しても意味がない
   aac = import('../vendor/mediabunny-aac-encoder.min.mjs')
@@ -56,7 +53,7 @@ async function prepareAudio(codec) {
 }
 
 /** 書き出したデータを、少しずつBlobにためる。長い動画でもメモリを使いすぎない */
-function blobTarget() {
+export function blobTarget() {
   let parts = [];
   const put = (start, blob) => {
     const end = start + blob.size, next = [];
@@ -75,11 +72,7 @@ function blobTarget() {
     finish(type) {
       const out = [];
       let at = 0;
-      for (const s of parts.sort((a, b) => a.start - b.start)) {
-        if (s.start > at) out.push(new Uint8Array(s.start - at));
-        out.push(s.blob);
-        at = s.start + s.blob.size;
-      }
+      for (const s of parts.sort((a, b) => a.start - b.start)) { if (s.start > at) out.push(new Uint8Array(s.start - at)); out.push(s.blob); at = s.start + s.blob.size; }
       return new Blob(out, { type });
     },
   };
@@ -90,138 +83,144 @@ const openPhoto = (m, side) => m.photo(side).catch(() => m.photo(side / 2));
 
 export class ExportCanceled extends Error {}
 
+/** 書き出し用に、コマを1枚ずつ正確に描く。at(i) は i 番目に描くシーケンスのコマ */
+class Painter {
+  #maps = new Map(); #readers = new Map(); #photos = new Map(); #now = new Map();
+  constructor({ p, s, media, w, h, total, at, luts, clear = false }) {
+    Object.assign(this, { p, s, media, w, total, at });
+    this.canvas = makeCanvas(w, h);
+    this.renderer = new Renderer(this.canvas, { clear });
+    for (const [id, cube] of luts || []) this.renderer.luts.set(id, cube);
+  }
+  need(i) {
+    let m = this.#maps.get(i);
+    if (!m) { m = new Map(); gather(this.p, this.s, this.at(i), (e) => m.set(e.key, e)); this.#maps.set(i, m); }
+    return m;
+  }
+  #side(e, m) { return needed(e.seq, e.c, m, (this.w / this.s.w) * (e.seq === this.s ? 1 : this.s.w / e.seq.w)); }
+  #stamp(e, m) { return m.stamp(sourceTime(e.c, e.seq, e.f, m.duration)); }
+  /** i 番目のコマから見え続けるあいだの、素材側の時刻 */
+  *#stamps(key, m, i) { for (; i < this.total; i++) { const e = this.need(i).get(key); if (!e) return; yield this.#stamp(e, m); } }
+  #open(key, e, i) {
+    const m = this.media(e.c.media);
+    if (!m || this.#readers.has(key)) return;
+    if (m.kind === 'image') { const side = this.#side(e, m), old = this.#photos.get(m); if (!old || old.side < side) { const job = openPhoto(m, side); job.catch(() => {}); this.#photos.set(m, { side, job, was: old?.job }); } return; } // 失敗は、使うときに受け取る
+    if (m.kind === 'video') this.#readers.set(key, { m, i, it: supply(m, this.#side(e, m), this.#stamps(key, m, i), { pool: 3 }), canvas: null, n: 0 });
+  }
+  async draw(i) {
+    const now = this.need(i), soon = Math.min(this.total - 1, i + 18), later = soon > i ? this.need(soon) : now;
+    for (const [key, e] of now) this.#open(key, e, i);
+    // 出番の少し前から読み始めておく
+    for (const [key, e] of later) if (!now.has(key) && !this.#readers.has(key)) { let k = soon; while (k > i + 1 && this.need(k - 1).has(key)) k--; this.#open(key, e, k); }
+    this.#now.clear();
+    await Promise.all([...now].map(async ([key, e]) => {
+      const m = this.media(e.c.media), r = this.#readers.get(key);
+      if (m?.kind === 'image') { const x = this.#photos.get(m), img = await x.job; if (x.was) { x.was.then(free, () => {}); x.was = null; } this.#now.set(key, { img, key: `${m.id}:${img.width}`, w: m.w, h: m.h, alpha: true, still: true }); return; }
+      if (!r) return;
+      const got = await r.it.next();
+      if (got.value) { r.canvas = got.value.canvas; r.n++; }
+      if (r.canvas) this.#now.set(key, { img: r.canvas, key: `${key}:${r.n}`, w: m.w, h: m.h, alpha: m.alpha });
+    }));
+    for (const [key, r] of this.#readers) if (!now.has(key) && !later.has(key) && r.i <= i) { r.it.return(); this.#readers.delete(key); }
+    if (i % 30 === 0) { const used = new Set([...now.values(), ...later.values()].map((e) => this.media(e.c.media))); for (const [m, x] of this.#photos) if (!used.has(m)) { x.job.then(free, () => {}); this.#photos.delete(m); } }
+    for (const k of this.#maps.keys()) if (k < i) this.#maps.delete(k); else break;
+    if (!this.renderer.ok) throw new Error('gpu-lost');
+    this.renderer.draw(this.p, this.s, this.at(i), (q) => this.#now.get(q.key) || null);
+    return this.canvas;
+  }
+  close() { for (const r of this.#readers.values()) r.it.return(); for (const x of this.#photos.values()) x.job.then(free, () => {}); this.renderer.close(); free(this.canvas); }
+}
+
+/** 音量をそろえた（＋割れないようにした）シーケンスを返す */
+async function leveled(opt, from, to, target, onProgress) {
+  const r = await measure({ ...opt, from, to, onProgress });
+  if (!r || !Number.isFinite(r.lufs)) return opt.s;
+  const g = clamp(target - r.lufs, -30, 30), { s } = opt;
+  return { ...s, vol: 0, afx: [...s.afx, { id: uid(), type: 'amp', on: true, p: { g: s.vol + g } }, { id: uid(), type: 'limit', on: true, p: { top: -1.2, gain: 0, rel: 80 } }] };
+}
+
 /**
  * 書き出す。返り値は { blob, ext, mime, w, h }
- * onProgress(割合 0〜1, 説明) が呼ばれる。signal（AbortSignal）で中止できる
+ *  o … { p, s, media, luts, format, w, h, fps, bps, abps, from, to（コマ）, alpha, lufs（音量をそろえる目標）, onProgress(割合, canvas, 説明), signal }
  */
-export async function exportVideo({ p, lay, mediaOf, w, h, fps, bps, onProgress, signal }) {
+export async function exportMovie(o) {
+  const { p, media, luts, format, w, h, fps, bps, abps = 192000, alpha = false, lufs = null, onProgress, signal } = o, fmt = formatOf(format), F = exact(o.s.fps), from = o.from ?? 0, to = o.to ?? lengthOf(o.s), sec = (to - from) / F;
+  let { s } = o;
   const check = () => { if (signal?.aborted) throw new ExportCanceled(); };
-  await Promise.race([Promise.all(p.items.filter((o) => o.kind === 'text').map(loadFont)), sleep(8000)]);
+  await Promise.race([whenFontsReady(p), sleep(8000)]);
   check();
+  const out = exact(fps || s.fps), total = fmt.only ? 0 : Math.max(1, Math.round(sec * out - 1e-6)), at = (i) => Math.min(to - 1, from + Math.floor((i / out) * F + 1e-4));
+  if (fmt.id === 'gif') return gif({ p, s, media, luts, w, h, total, at, fps: out, alpha, onProgress, check, signal });
 
-  const fmt = await pickFormat(w, h, fps, bps);
-  if (!fmt) throw new Error('no-encoder');
-  const mixer = new Mixer(lay, mediaOf, 0);
-  const sound = mixer.parts.length > 0;
-  if (sound && !(await prepareAudio(fmt.audio))) throw new Error('no-audio-encoder');
+  const probe = new Mixer({ p, s, media }), sound = !!fmt.only || !probe.empty;
+  probe.close();
+  if (sound && !(await prepareAudio(fmt.audio, abps))) throw new Error('no-audio-encoder');
+  if (!fmt.only && !(await videoOk(fmt.video, w, h, out, bps))) throw new Error('no-encoder');
   check();
+  if (sound && lufs !== null) { s = await leveled({ p, s, media, signal }, from, to, lufs, (k) => onProgress?.(k * 0.08, null, '音の大きさを測っています')); check(); }
+  const base = sound && lufs !== null ? 0.08 : 0;
 
-  const total = Math.max(1, Math.round(lay.duration * fps));
   const { target, finish } = blobTarget();
-  const output = new MB.Output({
-    target,
-    format: fmt.ext === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'reserve' }) : new MB.WebMOutputFormat(),
-  });
-  const canvas = makeCanvas(w, h);
-  const ctx = canvas.getContext('2d', { alpha: false });
-  const picture = new MB.CanvasSource(canvas, { codec: fmt.video, quality: rate(bps), keyFrameInterval: 2 });
-  output.addVideoTrack(picture, { frameRate: fps, maximumPacketCount: total + 2 });
+  const make = { mp4: () => new MB.Mp4OutputFormat({ fastStart: 'reserve' }), mov: () => new MB.MovOutputFormat({ fastStart: 'reserve' }), webm: () => new MB.WebMOutputFormat(), wav: () => new MB.WavOutputFormat(), m4a: () => new MB.Mp4OutputFormat({ fastStart: 'reserve' }) };
+  const output = new MB.Output({ target, format: make[fmt.ext]() }), samples = Math.round(sec * RATE);
+  const painter = fmt.only ? null : new Painter({ p, s, media, w, h, total, at, luts, clear: alpha });
+  const picture = painter && new MB.CanvasSource(painter.canvas, { codec: fmt.video, quality: rate(bps), keyFrameInterval: 2, ...(alpha ? { alpha: 'keep' } : {}) });
+  if (picture) output.addVideoTrack(picture, { frameRate: out, maximumPacketCount: total + 2 });
   let voice = null;
-  const samples = Math.round((total / fps) * RATE);
-  if (sound) {
-    voice = new MB.AudioSampleSource({ codec: fmt.audio, quality: rate(AUDIO_BPS) });
-    output.addAudioTrack(voice, { maximumPacketCount: Math.ceil(samples / 480) + 200 });
-  }
-
-  const renderer = new Renderer(), readers = new Map(), photos = new Map();
-  const on = (e, t) => { const v = visibleAt(lay, t); return v.clips.includes(e) || v.items.includes(e); };
-  const pick = (kind) => [...lay.clips, ...lay.items].filter((e) => e.o.kind === kind && mediaOf(e.o.media));
-  const moving = pick('video'), still = pick('image');
-
-  /** i コマ目から見え続けるあいだの、素材側の時刻 */
-  function* stamps(e, m, i) {
-    for (; i < total && on(e, i / fps); i++) yield m.stamp(srcTime(e.o, i / fps - e.start));
-  }
+  if (sound) { voice = new MB.AudioSampleSource({ codec: fmt.audio, ...(fmt.audio.startsWith('pcm') ? {} : { quality: rate(abps) }) }); output.addAudioTrack(voice, fmt.ext === 'wav' || fmt.ext === 'webm' ? {} : { maximumPacketCount: Math.ceil(samples / 480) + 200 }); }
+  const mixer = sound ? new Mixer({ p, s, media, pos: Math.round((from / F) * RATE) }) : null;
 
   async function drawAll() {
     let rest = performance.now();
     for (let i = 0; i < total; i++) {
       check();
-      const t = i / fps, now = new Map();
-      for (const e of moving) {
-        const { id } = e.o;
-        // 出番の少し前から読み始めておく
-        if (!readers.has(id) && e.start < t + 0.6 && e.cut > t) {
-          let first = i;
-          while (first < total && !on(e, first / fps)) first++;
-          const m = mediaOf(e.o.media);
-          readers.set(id, { first, it: m.frames(neededSide(p, e.o, m, w / p.w), 3).canvasesAtTimestamps(stamps(e, m, first)), m, canvas: null });
-        }
-        const r = readers.get(id);
-        if (!r || r.done || i < r.first) continue;
-        if (!on(e, t)) { r.done = true; r.it.return(); continue; }
-        const got = await r.it.next();
-        if (got.value) r.canvas = got.value.canvas;
-        if (r.canvas) now.set(id, { img: r.canvas, w: r.m.w, h: r.m.h });
-      }
-      // 写真も、出番の少し前に開いて、終わったら手放す
-      for (const e of still) {
-        const { id } = e.o, m = mediaOf(e.o.media);
-        if (!photos.has(id) && e.start < t + 0.6 && e.cut > t) {
-          const job = openPhoto(m, neededSide(p, e.o, m, w / p.w));
-          job.catch(() => {}); // 失敗は、使うときに受け取る
-          photos.set(id, job);
-        }
-        const job = photos.get(id);
-        if (!job) continue;
-        if (e.cut <= t) { free(await job); photos.set(id, null); } else if (on(e, t)) now.set(id, { img: await job, w: m.w, h: m.h });
-      }
-      renderer.draw(ctx, p, lay, t, (o) => now.get(o.id) || null);
-      await picture.add(t, 1 / fps);
-      if (performance.now() - rest > 40) {
-        onProgress?.(((i + 1) / total) * 0.98, canvas);
-        await yieldToUI();
-        rest = performance.now();
-      }
+      await painter.draw(i);
+      await picture.add(i / out, 1 / out);
+      if (performance.now() - rest > 40) { onProgress?.(base + ((i + 1) / total) * (0.98 - base), painter.canvas); await yieldToUI(); rest = performance.now(); }
     }
     picture.close();
   }
-
   async function mixAll() {
-    for (let at = 0; at < samples;) {
+    for (let at2 = 0; at2 < samples;) {
       check();
-      const n = Math.min(RATE / 2, samples - at);
-      const [l, r] = await mixer.pull(n);
-      const data = new Float32Array(n * 2);
-      data.set(l);
-      data.set(r, n);
-      const s = new MB.AudioSample({ data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: at / RATE });
-      try { await voice.add(s); } finally { s.close(); }
-      at += n;
+      const n = Math.min(RATE / 2, samples - at2), [l, r] = await mixer.pull(n), data = new Float32Array(n * 2);
+      data.set(l); data.set(r, n);
+      const x = new MB.AudioSample({ data, format: 'f32-planar', numberOfChannels: 2, sampleRate: RATE, timestamp: at2 / RATE });
+      try { await voice.add(x); } finally { x.close(); }
+      at2 += n;
+      if (!painter) onProgress?.(base + (at2 / samples) * (0.98 - base), null);
       await yieldToUI();
     }
     voice.close();
   }
-
   try {
     await output.start();
-    await Promise.all([drawAll(), sound && mixAll()]);
+    await Promise.all([painter && drawAll(), sound && mixAll()]);
     check();
     await output.finalize();
-    onProgress?.(1, canvas);
+    onProgress?.(1, painter?.canvas);
     return { blob: finish(fmt.mime), ext: fmt.ext, mime: fmt.mime, w, h };
   } catch (e) {
     if (output.state !== 'finalized') await output.cancel().catch(() => {});
     throw signal?.aborted ? new ExportCanceled() : e;
-  } finally {
-    mixer.close();
-    for (const r of readers.values()) r.it.return();
-    for (const job of photos.values()) job?.then(free, () => {});
-  }
+  } finally { mixer?.close(); painter?.close(); }
 }
 
-/** 時刻 t の場面を1枚の画像にする */
-export async function renderStill({ p, lay, mediaOf, t, w, h }) {
-  const canvas = makeCanvas(w, h), images = new Map();
-  const at = clamp(t, 0, Math.max(0, lay.duration - 0.5 / lay.fps));
-  const now = visibleAt(lay, at);
-  for (const e of [...now.clips, ...now.items]) {
-    const m = e.o.media && mediaOf(e.o.media);
-    if (!m) continue;
-    const side = neededSide(p, e.o, m, w / p.w);
-    const img = m.kind === 'image' ? await openPhoto(m, side) : (await m.frames(side).getCanvas(m.stamp(srcTime(e.o, at - e.start))))?.canvas;
-    if (img) images.set(e.o.id, { img, w: m.w, h: m.h });
-  }
-  new Renderer().draw(canvas.getContext('2d', { alpha: false }), p, lay, at, (o) => images.get(o.id) || null);
-  return canvas;
+async function gif({ p, s, media, luts, w, h, total, at, fps, alpha, onProgress, check }) {
+  const painter = new Painter({ p, s, media, w, h, total, at, luts, clear: alpha }), cv = makeCanvas(w, h), x = cv.getContext('2d', { willReadFrequently: true });
+  try {
+    const blob = await encodeGif({
+      w, h, n: total, fps,
+      async frame(i) { check(); const c = await painter.draw(i); x.clearRect(0, 0, w, h); x.drawImage(c, 0, 0); onProgress?.(((i + 1) / total) * 0.99, c); await yieldToUI(); return x.getImageData(0, 0, w, h).data; },
+    });
+    onProgress?.(1, null);
+    return { blob, ext: 'gif', mime: 'image/gif', w, h };
+  } finally { painter.close(); }
+}
+
+/** f コマ目の場面を1枚の絵にする */
+export async function renderStill({ p, s, media, luts, f, w, h, clear = false }) {
+  await Promise.race([whenFontsReady(p), sleep(8000)]);
+  const painter = new Painter({ p, s, media, w, h, total: 1, at: () => clamp(f, 0, Math.max(0, lengthOf(s) - 1)), luts, clear }), cv = makeCanvas(w, h);
+  try { cv.getContext('2d').drawImage(await painter.draw(0), 0, 0); return cv; } finally { painter.close(); }
 }

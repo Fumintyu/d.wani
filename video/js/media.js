@@ -8,11 +8,11 @@ import { clamp, makeCanvas, sleep, uid, yieldToUI } from './util.js';
 export class MediaError extends Error {}
 
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp|svg)$/i;
-const CODEC_NAME = { avc: 'H.264', hevc: 'H.265/HEVC', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', prores: 'ProRes' };
+export const CODEC_NAME = { avc: 'H.264', hevc: 'H.265（HEVC）', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', prores: 'ProRes', aac: 'AAC', mp3: 'MP3', opus: 'Opus', vorbis: 'Vorbis', flac: 'FLAC' };
 const PHOTO_MAX = 4096; // 写真を開くときの、長い辺の上限
 const PHOTO_STEPS = [720, 1080, 1620, 2430]; // プレビュー用に開く大きさ。拡大のたびに開き直さないよう、段階に分ける
 const PHOTO_HOLD = 24e6; // プレビュー用に開いたままにしておく、写真の画素数の合計
-export const PEAKS = 50; // 波形は1秒を50個に分けて持つ
+const THUMB_H = 90, FINE = 500; // 小さな絵の高さと、あとから作った分を持っておく枚数
 
 // コマの時刻はファイル内で丸められていることがある（33.33ms → 34ms など）。
 // ちょうどの時刻で探すと1つ前のコマを拾うため、ほんの少し先を見る。
@@ -20,12 +20,30 @@ const NUDGE = 0.003;
 
 export const mediaOk = () => typeof VideoDecoder !== 'undefined' && typeof VideoEncoder !== 'undefined';
 
+/** 波形。1秒を200個に分けた大きさ（0〜255）と、それを8個ずつまとめたもの */
+export const PEAKS = 200;
+export class Peaks {
+  constructor(sec) { this.n = Math.ceil(sec * PEAKS) + 1; this.ch = [0, 1].map(() => [0, 1, 2, 3].map((k) => new Uint8Array((this.n >> (k * 3)) + 1))); this.done = 0; }
+  put(c, i, v) { if (i < 0 || i >= this.n) return; const x = Math.min(255, Math.ceil(v * 255)); for (let k = 0; k < 4; k++) { const a = this.ch[c][k], j = i >> (k * 3); if (a[j] < x) a[j] = x; else if (k) break; } }
+  /** a〜b 秒のあいだの、いちばん大きな値（0〜1） */
+  max(c, a, b) {
+    const span = (b - a) * PEAKS, k = span >= 2048 ? 3 : span >= 256 ? 2 : span >= 32 ? 1 : 0, q = this.ch[c][k], z = PEAKS / 8 ** k, j = Math.min(q.length - 1, Math.max(Math.floor(a * z), Math.ceil(b * z) - 1));
+    let m = 0;
+    for (let i = Math.max(0, Math.floor(a * z)); i <= j; i++) if (q[i] > m) m = q[i];
+    return m / 255;
+  }
+}
+
+/** あとから作った小さな絵。たまりすぎたら、しばらく使っていないものから捨てる */
+const fine = new Map();
+const keepFine = (key, v) => { fine.delete(key); fine.set(key, v); if (fine.size > FINE) fine.delete(fine.keys().next().value); return v; };
+
 export class Media {
   constructor(props) {
     Object.assign(this, {
-      id: '', name: '', kind: 'video', blob: null, duration: 0, w: 0, h: 0, fps: 0, note: '',
-      thumbs: [], peaks: null, hasAudio: false, saved: false,
-      input: null, video: null, audio: null, base: 0, first: 0, alpha: false, rate: 48000, pcm: null,
+      id: '', name: '', kind: 'video', blob: null, duration: 0, w: 0, h: 0, fps: 0, note: '', info: {},
+      thumbs: [], peaks: null, hasAudio: false, saved: false, proxy: null,
+      input: null, video: null, audio: null, base: 0, first: 0, alpha: false, rate: 48000, pcm: null, wish: new Map(),
     }, props);
   }
 
@@ -45,27 +63,64 @@ export class Media {
   }
 
   /** 素材の t 秒目を、ファイル内の時刻に直す */
-  stamp(t) {
-    return Math.max(this.first, this.base + clamp(t, 0, this.duration) + NUDGE);
-  }
+  stamp(t) { return Math.max(this.first, this.base + clamp(t, 0, this.duration) + NUDGE); }
 
   /** t 秒目に近い小さな絵（すぐ返せるもの。無ければ null） */
-  thumbAt(t) {
+  thumbAt(t) { const i = this.#near(t); return i < 0 ? null : this.thumbs[i].canvas; }
+  #near(t) {
     const { thumbs } = this;
-    if (!thumbs.length) return null;
+    if (!thumbs.length) return -1;
     let lo = 0, hi = thumbs.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (thumbs[mid].t <= t) lo = mid; else hi = mid - 1;
-    }
-    if (lo + 1 < thumbs.length && thumbs[lo + 1].t - t < t - thumbs[lo].t) lo++;
-    return thumbs[lo].canvas;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (thumbs[mid].t <= t) lo = mid; else hi = mid - 1; }
+    return lo + 1 < thumbs.length && thumbs[lo + 1].t - t < t - thumbs[lo].t ? lo + 1 : lo;
+  }
+  /** t 秒目の小さな絵。span 秒以内のものがなければ、近いものを返しつつ、あとで作ってもらう */
+  thumbFor(t, span) {
+    const i = this.#near(t);
+    if (this.kind !== 'video' || i < 0) return i < 0 ? null : this.thumbs[i].canvas;
+    if (Math.abs(this.thumbs[i].t - t) <= span / 2) return this.thumbs[i].canvas;
+    const step = 2 ** Math.round(Math.log2(Math.max(1 / 60, span))), at = clamp(Math.round(t / step) * step, 0, this.duration), key = `${this.id}:${at}`, hit = fine.get(key);
+    if (hit) return keepFine(key, hit);
+    this.wish.set(at, performance.now());
+    this.onwish?.(this);
+    return this.thumbs[i].canvas;
   }
 
   dispose() {
     this.gone = true;
     this.input?.dispose();
+    this.proxy?.dispose();
     this.thumbs = [];
+    for (const k of [...fine.keys()]) if (k.startsWith(this.id + ':')) fine.delete(k);
+  }
+}
+
+/**
+ * stamps（ファイル内の時刻の並び）の順に、コマを1枚ずつ渡す。
+ * 時間が戻っていく並び（逆再生）のときは、少しまとめて読んでから逆の順に渡す。hold は一度に持ってよい画素数
+ */
+export async function* supply(m, side, stamps, { pool = 3, hold = 24e6 } = {}) {
+  const it = stamps[Symbol.iterator](), first = it.next(), second = first.done ? first : it.next();
+  if (first.done) return;
+  const back = !second.done && second.value < first.value - 1e-6;
+  const all = (function* () { yield first.value; if (!second.done) yield second.value; yield* { [Symbol.iterator]: () => it }; })();
+  if (!back) { yield* m.frames(side, pool).canvasesAtTimestamps(all); return; }
+  const k = Math.min(1, side / Math.max(m.w, m.h)), n = clamp(Math.floor(hold / (m.w * m.h * k * k)), 4, 40), sink = m.frames(side, n * 2 + 4);
+  let size = Math.min(n, 12); // 最初は少しだけ読んで、早く渡し始める
+  const load = async () => {
+    const want = [], k2 = size;
+    size = Math.min(n, size * 2);
+    while (want.length < k2) { const q = all.next(); if (q.done) break; want.push(q.value); }
+    const got = [];
+    for await (const f of sink.canvasesAtTimestamps([...want].reverse())) got.push(f);
+    return got.reverse();
+  };
+  for (let next = load(); ;) {
+    const got = await next;
+    if (!got.length) return;
+    next = load();
+    next.catch(() => {}); // 失敗は、受け取るときに伝わる
+    yield* got;
   }
 }
 
@@ -97,7 +152,7 @@ async function openImage(id, name, blob) {
     return await withImage(blob, (img) => {
       // SVGはどれだけ広げてもぼやけないので、もとの大きさに関係なく大きめとして扱う
       const k = /svg/i.test(blob.type) ? 2048 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1) : 1;
-      const w = Math.round((img.naturalWidth || 1) * k), t = Math.round((img.naturalHeight || 1) * k), small = Math.min(1, 160 / Math.min(w, t));
+      const w = Math.round((img.naturalWidth || 1) * k), t = Math.round((img.naturalHeight || 1) * k), small = Math.min(1, 180 / Math.min(w, t));
       return new Media({ id, name, blob, kind: 'image', w, h: t, thumbs: [{ t: 0, canvas: shrink(img, w * small, t * small) }] });
     });
   } catch {
@@ -189,7 +244,7 @@ export async function openMedia({ id = uid(), name, blob }) {
     }
     m.audio = audio;
     m.hasAudio = !!audio;
-    if (audio) m.rate = m.pcm ? 48000 : await audio.getSampleRate();
+    if (audio) { m.rate = m.pcm ? 48000 : await audio.getSampleRate(); m.info.audio = CODEC_NAME[await audio.getCodec()] || 'PCM'; m.info.rate = await audio.getSampleRate(); m.info.ch = await audio.getNumberOfChannels(); }
 
     const tracks = [video, audio].filter(Boolean);
     m.base = Math.max(0, await input.getFirstTimestamp(tracks));
@@ -199,7 +254,10 @@ export async function openMedia({ id = uid(), name, blob }) {
     if (!(m.duration > 0.02)) throw new MediaError('長さが0秒のファイルです。録画に失敗している可能性があります。');
     if (video) {
       [m.w, m.h, m.alpha] = await Promise.all([video.getDisplayWidth(), video.getDisplayHeight(), video.canBeTransparent()]);
-      m.fps = (await video.computePacketStats(120)).averagePacketRate || 30;
+      const st = await video.computePacketStats(120);
+      m.fps = st.averagePacketRate || 30;
+      m.info.video = CODEC_NAME[await video.getCodec()] || '';
+      m.info.bps = st.averageBitrate || 0;
     }
     return m;
   } catch (e) {
@@ -240,15 +298,14 @@ async function decodeWhole(blob, audioOnly) {
 
 // ---- タイムライン用の小さな絵と波形 ----------------------------------------
 
-const THUMB_H = 108;
+const thumbSink = (m, pool) => (m.proxy || m).frames((THUMB_H / m.h) * Math.max(m.w, m.h), pool);
 
 async function makeThumbs(m, tick) {
-  const n = clamp(Math.ceil(m.duration * 2), 6, 140);
+  const n = clamp(Math.ceil(m.duration * 1.5), 4, 72);
   let times = Array.from({ length: n }, (_, i) => ((i + 0.5) * m.duration) / n);
   if (m.duration > 45) {
     // 長い動画は、すぐ取り出せるコマ（キーフレーム）を使って時間を節約する
-    const packets = new MB.EncodedPacketSink(m.video);
-    const keys = [];
+    const packets = new MB.EncodedPacketSink(m.video), keys = [];
     for (const t of times) {
       const k = await packets.getKeyPacket(m.stamp(t), { metadataOnly: true });
       if (k && keys.at(-1) !== k.timestamp) keys.push(k.timestamp);
@@ -256,9 +313,8 @@ async function makeThumbs(m, tick) {
     }
     if (keys.length > n / 2) times = keys.map((k) => k - m.base);
   }
-  const sink = m.frames((THUMB_H / m.h) * Math.max(m.w, m.h));
   let i = 0;
-  for await (const f of sink.canvasesAtTimestamps(times.map((t) => m.stamp(t)))) {
+  for await (const f of thumbSink(m).canvasesAtTimestamps(times.map((t) => m.stamp(t)))) {
     if (f) m.thumbs.push({ t: times[i], canvas: f.canvas });
     i++;
     if (!(await tick())) return;
@@ -266,33 +322,32 @@ async function makeThumbs(m, tick) {
 }
 
 async function makePeaks(m, tick) {
-  const n = Math.ceil(m.duration * PEAKS) + 1;
-  const peaks = (m.peaks = new Uint8Array(n));
-  const put = (at, v) => {
-    const b = Math.floor(at * PEAKS);
-    if (b >= 0 && b < n) peaks[b] = Math.max(peaks[b], Math.min(255, v * 255));
-  };
+  const peaks = (m.peaks = new Peaks(m.duration));
   if (m.pcm) {
-    for (let i = 0; i < m.pcm.length; i += 2) put(i / 96000, Math.abs(m.pcm[i]) / 32768);
+    for (let i = 0, k = 0; i < m.pcm.length; k++) { let a = 0, b = 0; for (const e = Math.min(m.pcm.length, i + 480); i < e; i += 2) { a = Math.max(a, Math.abs(m.pcm[i])); b = Math.max(b, Math.abs(m.pcm[i + 1])); } peaks.put(0, k, a / 32768); peaks.put(1, k, b / 32768); }
+    peaks.done = m.duration;
     await tick();
     return;
   }
   let buf = new Float32Array(4096);
   for await (const s of new MB.AudioSampleSink(m.audio).samples()) {
-    const len = s.numberOfFrames;
+    const len = s.numberOfFrames, ch = Math.min(2, s.numberOfChannels), at = (s.timestamp - m.base) * PEAKS, step = PEAKS / s.sampleRate;
     if (buf.length < len) buf = new Float32Array(len);
-    s.copyTo(buf.subarray(0, len), { planeIndex: 0, format: 'f32-planar' });
-    const at = s.timestamp - m.base, step = 1 / s.sampleRate;
-    s.close();
-    let b = Math.floor(at * PEAKS), top = 0;
-    for (let i = 0; i < len; i++) {
-      const v = Math.abs(buf[i]), nb = Math.floor((at + i * step) * PEAKS);
-      if (nb !== b) { put((b + 0.5) / PEAKS, top); b = nb; top = 0; }
-      if (v > top) top = v;
+    for (let c = 0; c < ch; c++) {
+      s.copyTo(buf.subarray(0, len), { planeIndex: c, format: 'f32-planar' });
+      for (let i = 0, b = Math.floor(at); i < len; b++) {
+        const end = Math.min(len, Math.max(i + 1, Math.ceil((b + 1 - at) / step)));
+        let top = 0;
+        for (; i < end; i++) { const v = buf[i] < 0 ? -buf[i] : buf[i]; if (v > top) top = v; }
+        peaks.put(c, b, top);
+        if (ch === 1) peaks.put(1, b, top);
+      }
     }
-    put((b + 0.5) / PEAKS, top);
+    peaks.done = s.timestamp - m.base + len / s.sampleRate;
+    s.close();
     if (!(await tick())) return;
   }
+  peaks.done = m.duration;
 }
 
 /** 小さな絵や波形を、手が空いているときに順番に作る */
@@ -304,8 +359,18 @@ export class Background {
   add(m) {
     if (m.kind === 'video' && !m.thumbs.length) this.#jobs.push([m, makeThumbs]);
     if (m.hasAudio && !m.peaks) this.#jobs.push([m, makePeaks]);
+    m.onwish = (x) => { if (!this.#jobs.some((j) => j[0] === x && j[1] === this.#wishes)) { this.#jobs.push([x, this.#wishes]); this.#run(); } };
     this.#run();
   }
+  /** あとから頼まれた、こまかい位置の小さな絵。古い頼みは捨てる */
+  #wishes = async (m, tick) => {
+    await sleep(30);
+    const now = performance.now(), want = [...m.wish].filter(([, at]) => now - at < 1500).map(([t]) => t).sort((a, b) => a - b).slice(0, 60);
+    m.wish.clear();
+    if (!want.length) return;
+    let i = 0;
+    for await (const f of thumbSink(m).canvasesAtTimestamps(want.map((t) => m.stamp(t)))) { if (f) keepFine(`${m.id}:${want[i]}`, f.canvas); i++; if (!(await tick())) return; }
+  };
 
   async #run() {
     if (this.#running) return;
@@ -321,7 +386,8 @@ export class Background {
         return !m.gone;
       };
       try {
-        await job(m, tick);
+        while (this.busy() && !m.gone) await sleep(200);
+        if (!m.gone) await job(m, tick);
       } catch (e) {
         if (!m.gone) console.warn('下ごしらえに失敗しました', m.name, e);
       }

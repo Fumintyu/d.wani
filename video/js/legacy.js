@@ -11,7 +11,7 @@ const TRANS = { dissolve: 'dissolve', black: 'black', white: 'white', slide: 'pu
 
 export function isLegacy(p) { return !p.v || p.v < 2 || Array.isArray(p.clips); }
 
-/** info(id) … 素材の { w, h, duration, hasAudio, kind }（わからなければ null） */
+/** info(id) … 素材の { name, w, h, duration, hasAudio, kind }（わからなければ null） */
 export function upgrade(old, info = () => null) {
   const fps = old.fps || 30, F = exact(fps), n = (sec) => Math.max(1, Math.round(sec * F)), at = (sec) => Math.max(0, Math.round(sec * F));
   const p = createProject({ w: old.w || 1920, h: old.h || 1080, fps, v: 1, a: 1 }), s = p.seqs[0];
@@ -96,12 +96,12 @@ export function upgrade(old, info = () => null) {
       t.clips.push(c);
     }
   }
-  return finish(s, p, old, { n, at, late: late.splice(0) });
+  return finish(s, p, old, { n, at, late: late.splice(0), info });
 }
 const late = [];
 
 /** 音楽や重ねた動画の音を、空いている音声トラックへ置く */
-function finish(s, p, old, { n, at, late: extra }) {
+function finish(s, p, old, { n, at, late: extra, info }) {
   const sounds = [...(old.audio || []).map((o) => newClip('audio', { media: o.media, name: o.name || '', f: at(o.start), n: n((o.out - o.in) / (o.speed || 1)), in: o.in || 0, speed: o.speed || 1, pitch: o.pitch !== false, vol: dB(o.mute ? 0 : o.vol ?? 1), off: !!o.mute, fi: at(o.fadeIn || 0), fo: at(o.fadeOut || 0) })), ...extra].sort((a, b) => a.f - b.f);
   for (const c of sounds) {
     let t = s.tracks.filter((x) => x.type === 'a').slice(1).find((x) => x.clips.every((q) => q.f + q.n <= c.f || c.f + c.n <= q.f));
@@ -113,6 +113,8 @@ function finish(s, p, old, { n, at, late: extra }) {
   s.tv = s.tracks.find((t) => t.type === 'v').id;
   s.ta = s.tracks.find((t) => t.type === 'a').id;
   const used = new Set(s.tracks.flatMap((t) => t.clips.map((c) => c.media)).filter(Boolean));
-  p.assets = [...used].map((media) => ({ id: uid(), media, bin: null, label: '', note: '' }));
+  // 前の版では、クリップにも素材にも名前を付けていなかった
+  for (const t of s.tracks) for (const c of t.clips) if (c.media && !c.name) c.name = info(c.media)?.name?.replace(/\.[^.]+$/, '') || '';
+  p.assets = [...used].map((media, i) => ({ id: uid(), media, name: info(media)?.name || '見つからない素材', bin: null, label: '', note: '', at: p.createdAt + i }));
   return p;
 }

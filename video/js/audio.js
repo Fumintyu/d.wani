@@ -1,56 +1,35 @@
-// 音の処理。素材の音を読み出し、速さを変え、音量をつけて1本に混ぜる。
+// 音のミキサー。素材の音を読み、速さ・音量・エフェクトをかけて、トラックごと・全体の順に混ぜる。
 // プレビューも書き出しも、この Mixer から同じ音を受け取る。
+//
+//   クリップ … 素材 → 速さ → チャンネル → エフェクト → 音量・フェード・左右
+//   トラック … クリップの合計 → エフェクト → フェーダー・左右
+//   全体     … トラックの合計 → エフェクト → フェーダー → 音割れ防止
+//
+// 位置はすべて、シーケンスの先頭から数えたサンプル数（48kHz）。
 
 import * as MB from '../vendor/mediabunny.min.mjs';
-import { hasSource } from './project.js';
-import { clamp } from './util.js';
+import { evaluate } from './anim.js';
+import { Chain, chainKey, db, learnNoise, Loudness, RATE, reach, resample, Sola, Tape } from './dsp.js';
+import { newTrack, seqOf, srcAt } from './model.js';
+import { endOf, nextOf, prevOf, transSpan } from './ops.js';
+import { exact } from './time.js';
+import { clamp, yieldToUI } from './util.js';
 
-export const RATE = 48000;
-
-/** 左右2本の音をためておく入れ物。先頭からの通し番号で読み出せる */
-class Tape {
-  constructor() { this.l = new Float32Array(16384); this.r = new Float32Array(16384); this.base = 0; this.len = 0; }
-  get end() { return this.base + this.len; }
-  push(l, r) {
-    const n = l.length;
-    if (this.len + n > this.l.length) {
-      const size = Math.max(this.l.length * 2, this.len + n);
-      for (const k of ['l', 'r']) { const b = new Float32Array(size); b.set(this[k].subarray(0, this.len)); this[k] = b; }
-    }
-    this.l.set(l, this.len);
-    this.r.set(r, this.len);
-    this.len += n;
-  }
-  /** at より前は捨てる */
-  drop(at) {
-    const k = clamp(at - this.base, 0, this.len);
-    if (k < 8192 && k < this.len) return; // こまめに詰めると遅いので、ある程度たまってから
-    this.l.copyWithin(0, k, this.len);
-    this.r.copyWithin(0, k, this.len);
-    this.base += k;
-    this.len -= k;
-  }
-}
+export { RATE };
+const zeros = (n) => [new Float32Array(n), new Float32Array(n)];
 
 // ---- 素材から読む ----------------------------------------------------------
 
 /** 5.1chなどは左右2本にまとめる */
 function toStereo(s) {
-  const n = s.numberOfFrames, ch = s.numberOfChannels;
-  const plane = (i) => { const b = new Float32Array(n); s.copyTo(b, { planeIndex: i, format: 'f32-planar' }); return b; };
-  const l = plane(0);
+  const n = s.numberOfFrames, ch = s.numberOfChannels, plane = (i) => { const b = new Float32Array(n); s.copyTo(b, { planeIndex: i, format: 'f32-planar' }); return b; }, l = plane(0);
   if (ch === 1) return [l, l];
   const r = plane(1);
-  if (ch >= 5) {
-    const c = plane(2), ls = plane(ch === 5 ? 3 : 4), rs = plane(ch === 5 ? 4 : 5);
-    for (let i = 0; i < n; i++) {
-      l[i] = (l[i] + 0.7 * c[i] + 0.7 * ls[i]) * 0.5;
-      r[i] = (r[i] + 0.7 * c[i] + 0.7 * rs[i]) * 0.5;
-    }
-  }
+  if (ch >= 5) { const c = plane(2), ls = plane(ch === 5 ? 3 : 4), rs = plane(ch === 5 ? 4 : 5); for (let i = 0; i < n; i++) { l[i] = (l[i] + 0.7 * c[i] + 0.7 * ls[i]) * 0.5; r[i] = (r[i] + 0.7 * c[i] + 0.7 * rs[i]) * 0.5; } }
   return [l, r];
 }
 
+const WARM = 0.06; // 圧縮された音は直前の部分がないと正しく戻らないので、少し前から読み始める
 /** 素材の from 秒目から順に読む。音のないところは無音で埋める */
 class Reader {
   constructor(m, from) {
@@ -58,16 +37,16 @@ class Reader {
     this.rate = m.rate;
     this.pos = 0;
     if (m.pcm) { this.at = Math.round(from * RATE); return; }
-    this.t0 = m.base + from;
-    this.it = new MB.AudioSampleSink(m.audio).samples(Math.max(0, this.t0), m.base + m.duration + 1);
+    const t = m.base + from;
+    this.start = Math.round(t * this.rate);
+    this.it = new MB.AudioSampleSink(m.audio).samples(Math.max(0, t - WARM), m.base + m.duration + 1);
     this.next = null; // 次のかたまりが始まるはずの位置
   }
-
   async pull(n) {
-    const l = new Float32Array(n), r = new Float32Array(n);
+    const [l, r] = zeros(n);
     if (this.m.pcm) {
       const { pcm } = this.m;
-      for (let i = 0, k = (this.at + this.pos) * 2; i < n && k + 1 < pcm.length; i++, k += 2) { l[i] = pcm[k] / 32768; r[i] = pcm[k + 1] / 32768; }
+      for (let i = 0, k = (this.at + this.pos) * 2; i < n && k + 1 < pcm.length; i++, k += 2) if (k >= 0) { l[i] = pcm[k] / 32768; r[i] = pcm[k + 1] / 32768; }
       this.pos += n;
       return [l, r];
     }
@@ -77,7 +56,7 @@ class Reader {
         const got = this.over ? { done: true } : await this.it.next();
         if (got.done) { this.over = true; break; }
         const s = got.value;
-        let at = Math.round((s.timestamp - this.t0) * this.rate);
+        let at = Math.round(s.timestamp * this.rate) - this.start;
         // 時刻の丸めによる小さなズレは、つながっているものとして扱う（プチプチ音を防ぐ）
         if (this.next !== null && Math.abs(at - this.next) < this.rate * 0.03) at = this.next;
         const [cl, cr] = toStereo(s);
@@ -96,209 +75,326 @@ class Reader {
     this.pos += n;
     return [l, r];
   }
-
   close() { this.over = true; this.it?.return(); }
 }
 
-// ---- サンプリング周波数の変換 ----------------------------------------------
-
-const ZC = 12, RES = 512;
-const SINC = new Float32Array(ZC * RES + 2);
-for (let i = 0; i <= ZC * RES; i++) {
-  const x = i / RES, w = x / ZC;
-  const window = 0.42 + 0.5 * Math.cos(Math.PI * w) + 0.08 * Math.cos(2 * Math.PI * w);
-  SINC[i] = (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)) * window;
-}
-
-/** ratio … 出力1個あたりに進む入力の個数。1より大きいと速く（高く）なる */
-class Resampler {
-  constructor(src, ratio) {
-    this.src = src;
-    this.ratio = ratio;
-    this.scale = Math.min(1, 1 / ratio);
-    this.half = Math.ceil(ZC / this.scale) + 1;
-    this.tape = new Tape();
-    this.tape.base = -this.half;
-    this.tape.push(new Float32Array(this.half), new Float32Array(this.half));
-    this.pos = 0;
-  }
-
+/** from 秒目から、前へさかのぼって読む。open(秒) はそこから前向きに読む装置を返す関数 */
+class Reverse {
+  constructor(open, rate, from) { Object.assign(this, { open, rate, end: from, size: Math.round(rate * 0.8), at: 0, buf: null }); }
   async pull(n) {
-    const { tape, ratio, scale, half } = this;
-    const need = Math.floor(this.pos + (n - 1) * ratio) + half + 1 - tape.end;
-    if (need > 0) tape.push(...(await this.src.pull(need)));
-    const l = new Float32Array(n), r = new Float32Array(n), step = scale * RES;
-    for (let i = 0; i < n; i++) {
-      const c = this.pos + i * ratio, from = Math.ceil(c - ZC / scale), to = Math.floor(c + ZC / scale);
-      let a = 0, b = 0;
-      for (let k = from; k <= to; k++) {
-        const x = Math.abs(k - c) * step, j = x | 0;
-        const g = SINC[j] + (x - j) * (SINC[j + 1] - SINC[j]);
-        a += tape.l[k - tape.base] * g;
-        b += tape.r[k - tape.base] * g;
+    const [l, r] = zeros(n), { size } = this;
+    for (let done = 0; done < n;) {
+      if (!this.buf || this.at >= size) {
+        if (this.end <= 0 || this.closed) break;
+        const a = this.end - size / this.rate, src = this.open(a);
+        try { this.buf = await src.pull(size); } finally { src.close(); }
+        this.end = a;
+        this.at = 0;
       }
-      l[i] = a * scale;
-      r[i] = b * scale;
+      const k = Math.min(n - done, size - this.at), [a, b] = this.buf;
+      for (let i = 0, j = size - 1 - this.at; i < k; i++, j--) { l[done + i] = a[j]; r[done + i] = b[j]; }
+      done += k;
+      this.at += k;
     }
-    this.pos += n * ratio;
-    tape.drop(Math.floor(this.pos) - half - 1);
     return [l, r];
   }
-
-  close() { this.src.close(); }
+  close() { this.closed = true; }
 }
 
-// ---- 声の高さを保ったまま速さを変える（WSOLA） -----------------------------
-
-const WIN = 2048, HOP = WIN / 2, SEEK = 560;
-const FADE = Float32Array.from({ length: WIN }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / WIN));
-
-class Stretcher {
-  constructor(src, speed) {
-    this.src = src;
-    this.speed = speed;
-    this.tape = new Tape();
-    this.out = new Tape();
-    this.k = 0;
-    this.taken = 0;
-    this.flow = 0; // 直前の切れ端の、自然な続きの位置
-    this.tl = new Float32Array(HOP);
-    this.tr = new Float32Array(HOP);
-  }
-
-  /** 直前の続きと波形が一番よく重なる位置を、target の前後から探す */
-  #match(target) {
-    const { l, r, base } = this.tape;
-    const score = (d, stride) => {
-      let dot = 0, energy = 1e-6;
-      for (let i = 0; i < HOP; i += stride) {
-        const a = l[this.flow + i - base] + r[this.flow + i - base], b = l[target + d + i - base] + r[target + d + i - base];
-        dot += a * b;
-        energy += b * b;
-      }
-      return dot / Math.sqrt(energy);
-    };
-    const low = -Math.min(SEEK, target - base);
-    let best = 0, top = -Infinity;
-    for (let d = low; d <= SEEK; d += 6) { const s = score(d, 6); if (s > top) { top = s; best = d; } }
-    const mid = best;
-    top = -Infinity;
-    for (let d = Math.max(low, mid - 5); d <= Math.min(SEEK, mid + 5); d++) { const s = score(d, 3); if (s > top) { top = s; best = d; } }
-    return target + best;
-  }
-
-  async #step() {
-    const { tape } = this;
-    const target = Math.round(this.k * HOP * this.speed);
-    const need = Math.max(target + SEEK, this.flow) + WIN - tape.end;
-    if (need > 0) tape.push(...(await this.src.pull(need)));
-    const at = this.k === 0 ? 0 : this.#match(target);
-    const l = new Float32Array(HOP), r = new Float32Array(HOP), off = at - tape.base;
-    for (let i = 0; i < HOP; i++) {
-      const up = this.k === 0 ? 1 : FADE[i], down = FADE[i + HOP];
-      l[i] = this.tl[i] + tape.l[off + i] * up;
-      r[i] = this.tr[i] + tape.r[off + i] * up;
-      this.tl[i] = tape.l[off + HOP + i] * down;
-      this.tr[i] = tape.r[off + HOP + i] * down;
-    }
-    this.out.push(l, r);
-    this.flow = at + HOP;
-    this.k++;
-    tape.drop(Math.min(this.flow, Math.round(this.k * HOP * this.speed) - SEEK));
-  }
-
+/** 読む速さを変える。map(i) は、出力 i 番目にあたる入力の位置 */
+class Vari {
+  constructor(src, map) { this.src = src; this.map = map; this.tape = new Tape(); this.at = 0; }
   async pull(n) {
-    const { out } = this;
-    while (out.end < this.taken + n) await this.#step();
-    const k = this.taken - out.base;
-    const res = [out.l.slice(k, k + n), out.r.slice(k, k + n)];
-    this.taken += n;
-    out.drop(this.taken);
-    return res;
+    const [l, r] = zeros(n), { tape, map } = this, K = 256, parts = [];
+    let need = 0, low = Infinity;
+    for (let i = 0; i < n; i += K) { const k = Math.min(K, n - i), a = map(this.at + i), ratio = Math.max(1e-6, (map(this.at + i + k) - a) / k), w = reach(ratio); parts.push([a, ratio, k, i]); need = Math.max(need, Math.ceil(a + k * ratio) + w); low = Math.min(low, Math.floor(a) - w); }
+    if (need > tape.end) tape.push(...(await this.src.pull(need - tape.end)));
+    for (const [a, ratio, k, i] of parts) resample(tape, a, ratio, k, l, r, i);
+    this.at += n;
+    tape.drop(Math.floor(map(this.at)) - 64 - (Math.floor(parts.at(-1)[0]) - low));
+    return [l, r];
   }
-
   close() { this.src.close(); }
 }
+/** 声の高さを保ったまま速さを変える */
+class Stretch {
+  constructor(src, map) { this.src = src; this.sola = new Sola(map); this.at = 0; }
+  async pull(n) {
+    const { sola } = this;
+    while (sola.out.end < this.at + n) { const need = sola.need - sola.tape.end; if (need > 0) sola.tape.push(...(await this.src.pull(need))); sola.step(); }
+    const out = sola.out.slice(this.at, n);
+    this.at += n;
+    sola.out.drop(this.at);
+    return out;
+  }
+  close() { this.src.close(); }
+}
+/** 入れ子のシーケンスの音 */
+class Nested {
+  constructor(x, q, sec) { this.mixer = new Mixer({ p: x.p, s: q, media: x.media, pos: Math.round(sec * RATE), inner: true }); }
+  pull(n) { return this.mixer.pull(n); }
+  close() { this.mixer.close(); }
+}
 
-/** 部品 o の、先頭から u 秒目以降の音を 48kHz で読めるようにする */
-export function openSound(m, o, u) {
-  const reader = new Reader(m, o.in + u * o.speed);
-  const natural = reader.rate / RATE;
-  if (o.speed === 1) return natural === 1 ? reader : new Resampler(reader, natural);
-  if (!o.pitch) return new Resampler(reader, natural * o.speed);
-  return new Stretcher(natural === 1 ? reader : new Resampler(reader, natural), o.speed);
+/** 先に読んでためておく。再生中に読み込みが遅れても、音が途切れにくくなる */
+class Ahead {
+  constructor(src) { this.src = src; this.tape = new Tape(); this.at = 0; this.want = 0; this.job = null; }
+  fill(n) {
+    this.want = Math.max(this.want, this.at + n);
+    return (this.job ||= (async () => { try { while (this.tape.end < this.want && !this.closed) this.tape.push(...(await this.src.pull(clamp(this.want - this.tape.end, 1024, 12000)))); } finally { this.job = null; } })());
+  }
+  async pull(n) {
+    while (this.tape.end < this.at + n && !this.closed) await this.fill(n);
+    const out = this.closed ? zeros(n) : this.tape.slice(this.at, n);
+    this.at += n;
+    this.tape.drop(this.at);
+    return out;
+  }
+  close() { this.closed = true; this.src.close(); }
+}
+
+const LEAD = 32; // 速さを変える計算では前後の音も使うので、少し手前から読んでおく
+/** クリップ c の、先頭から u 秒目以降の音を 48kHz で読めるようにする */
+export function openSound(x, c, u) {
+  const q = c.seq ? seqOf(x.p, c.seq) : null, m = q ? null : x.media(c.media), rate = q ? RATE : m.rate, natural = rate / RATE, t0 = srcAt(c, u), dir = c.rev ? -1 : 1, curved = !!c.ramp?.length;
+  const at = (sec) => (q ? new Nested(x, q, sec) : new Reader(m, sec)), open = (sec) => (c.rev ? new Reverse(at, rate, sec) : at(sec));
+  if (natural === 1 && c.speed === 1 && !curved) return open(t0);
+  const go = curved ? (i) => Math.abs(srcAt(c, u + i / RATE) - t0) * RATE : (i) => i * c.speed;
+  if (natural === 1 && c.pitch) return new Stretch(open(t0), go);
+  // 素材の何番目の音から始まるか。端数も合わせて、分割したところで音がずれないようにする
+  const k = ((m?.base || 0) + t0) * rate, from = LEAD + dir * (k - Math.round(k)), src = open(t0 - (dir * LEAD) / rate);
+  if (!c.pitch || (c.speed === 1 && !curved)) return new Vari(src, (i) => from + go(i) * natural);
+  return new Stretch(new Vari(src, (i) => from + i * natural), go);
+}
+
+/** その素材の静かな部分から、雑音の音色を調べておく（ノイズ除去用） */
+export function noiseOf(m) {
+  return (m.noise ||= (async () => {
+    const total = m.duration, each = Math.min(4, total), k = Math.min(8, Math.max(1, Math.floor(total / each))), L = [], R = [];
+    for (let i = 0; i < k; i++) { const c = { media: m.id, in: k > 1 ? ((total - each) * i) / (k - 1) : 0, speed: 1 }, s = openSound({ media: () => m }, c, 0); try { const [l, r] = await s.pull(Math.round(each * RATE)); L.push(l); R.push(r); } finally { s.close(); } await yieldToUI(); }
+    const all = [L, R].map((list) => { const o = new Float32Array(list.reduce((a, b) => a + b.length, 0)); let at = 0; for (const b of list) { o.set(b, at); at += b.length; } return o; });
+    return learnNoise(() => all, all[0].length);
+  })().catch((e) => { console.warn('雑音を調べられませんでした', m.name, e); m.noise = null; return null; }));
 }
 
 // ---- 混ぜる ----------------------------------------------------------------
 
 const EDGE = Math.round(RATE * 0.004); // つなぎ目の「プツッ」を防ぐごく短いフェード
+const SHAPE = { power: (k) => Math.sin((clamp(k, 0, 1) * Math.PI) / 2), gain: (k) => clamp(k, 0, 1), exp: (k) => clamp(k, 0, 1) ** 2.2 };
+const sides = (pan) => { const x = clamp(pan, -100, 100) / 100; return [x > 0 ? 1 - x : 1, x < 0 ? 1 + x : 1]; };
 
-/** 大きすぎる音を、割れないようになめらかに抑える */
-const limit = (x) => {
-  const a = Math.abs(x);
-  return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
-};
+/** エフェクトの並びを通す。遅れる分は余分に読んで打ち消す */
+class Bus {
+  constructor(afx, pos, env) { this.chain = new Chain(afx, env); this.at = pos; this.skip = this.chain.latency; }
+  /** input(位置, 数) から受け取って、次の n 個を返す */
+  async render(n, afx, input) {
+    const { skip } = this, [l, r] = await input(this.at, n + skip);
+    this.at += n + skip;
+    if (this.chain.procs.length) { const K = 1024; for (let i = 0; i < l.length; i += K) { this.chain.set(typeof afx === 'function' ? afx(this.at - l.length + i) : afx); this.chain.run(l.subarray(i, i + K), r.subarray(i, i + K)); } }
+    this.skip = 0;
+    return skip ? [l.slice(skip), r.slice(skip)] : [l, r];
+  }
+}
 
-export class Mixer {
-  /** lay は layout() の結果、mediaOf(id) は Media を返す関数、from は始める時刻（秒） */
-  constructor(lay, mediaOf, from = 0) {
-    this.pos = Math.round(from * RATE);
-    this.parts = [];
-    // 分割しただけで音が続いているところは、つなぎ目に何もしない
-    const joined = (a, b) => a.f1 === b.f0 && !a.xOut && a.o.media === b.o.media && Math.abs(a.o.out - b.o.in) < 1e-3
-      && a.o.speed === b.o.speed && (a.o.speed === 1 || !(a.o.pitch || b.o.pitch)) && a.o.vol === b.o.vol && !a.o.mute && !b.o.mute;
-    for (const list of [lay.clips, lay.items, lay.audio]) {
-      for (const e of list) {
-        const m = hasSource(e.o) && mediaOf(e.o.media);
-        if (!m || !m.hasAudio || e.o.mute || !(e.o.vol > 0)) continue;
-        const s0 = Math.round(e.start * RATE), s1 = Math.round(e.cut * RATE);
-        if (s1 <= Math.max(s0, this.pos)) continue;
-        this.parts.push({
-          o: e.o, m, s0, s1, xIn: e.xIn * RATE, xOut: e.xOut * RATE, sound: null,
-          softIn: !list.some((x) => joined(x, e)), softOut: !list.some((x) => joined(e, x)),
-        });
-      }
+/** 音のクリップ1つ */
+class Unit {
+  constructor(x, c) { this.x = x; this.c = c; this.pos = null; }
+  close() { this.sound?.close(); this.sound = this.bus = null; this.pos = null; }
+
+  /** a から b までの音。呼ぶたびに位置が続いていれば、前の続きを読む */
+  async render(a, b) {
+    if (this.failed) return null;
+    if (this.pos !== a) {
+      this.close();
+      const m = this.c.media && this.x.media(this.c.media), noise = m && (this.c.afx || []).some((e) => e.type === 'denoise' && e.on !== false) ? await noiseOf(m) : null;
+      this.bus = new Bus(this.c.afx, a, { noise });
+      this.pos = a;
+    }
+    const out = await this.bus.render(b - a, (at) => this.#state(at).afx, (at, n) => this.#read(at, n));
+    this.#shape(a, out);
+    this.pos = b;
+    return out;
+  }
+  /** 出番の少し前から読み始めておく */
+  prefetch(pos, n) {
+    if (this.failed || pos + n <= this.s0 || pos >= this.s1) return;
+    if (!this.sound) this.#open(Math.max(pos, this.s0));
+    this.sound?.fill(n);
+  }
+  #open(at) {
+    try { this.sound = new Ahead(openSound(this.x, this.c, at / RATE - this.c.f / exact(this.fps))); this.from = at; } catch (e) { this.#fail(e); }
+  }
+  #fail(e) { if (!this.x.closed) console.warn('音を読み込めませんでした', this.c.name, e); this.failed = true; }
+
+  async #read(at, n) {
+    const out = zeros(n), a = Math.max(at, this.s0), b = Math.min(at + n, this.s1);
+    if (b <= a) return out;
+    if (this.sound && this.from !== a) { this.sound.close(); this.sound = null; }
+    if (!this.sound) this.#open(a);
+    if (this.failed) return out;
+    let l, r;
+    try { [l, r] = await this.sound.pull(b - a); } catch (e) { this.#fail(e); return out; }
+    this.from = b;
+    const { ch } = this.c;
+    if (ch && ch !== 'st') for (let i = 0; i < l.length; i++) { const x = l[i], y = r[i]; if (ch === 'l') r[i] = x; else if (ch === 'r') l[i] = y; else if (ch === 'mono') l[i] = r[i] = (x + y) / 2; else { l[i] = y; r[i] = x; } }
+    for (let i = 0; i < l.length; i++) { const u = a + i - this.s0, v = this.s1 - a - i; let g = 1; if (u < EDGE && this.softIn) g = u / EDGE; if (v < EDGE && this.softOut) g *= v / EDGE; out[0][a - at + i] = l[i] * g; out[1][a - at + i] = r[i] * g; }
+    return out;
+  }
+
+  #state(at) { const { c } = this, f = (at / RATE) * exact(this.fps); return evaluate(c, clamp(f, c.f, endOf(c)) - c.f + c.z); }
+  /** 音量・左右・フェードをかける */
+  #shape(from, [l, r]) {
+    const K = 256, { c, xi, xo } = this, moving = c.k && (c.k.vol?.length || c.k.pan?.length), fixed = moving ? null : [db(c.vol) * (c.vol <= -60 ? 0 : 1), ...sides(c.pan)];
+    const gains = (at) => {
+      let [g, a, b] = fixed || (() => { const s = this.#state(at); return [s.vol <= -60 ? 0 : db(s.vol), ...sides(s.pan)]; })();
+      const u = at - this.c0, v = this.c1 - at;
+      if (this.fi && u < this.fi) g *= SHAPE.power(u / this.fi);
+      if (this.fo && v < this.fo) g *= SHAPE.power(v / this.fo);
+      if (xi && at < xi.b) g *= SHAPE[xi.type]((at - xi.a) / (xi.b - xi.a));
+      if (xo && at >= xo.a) g *= SHAPE[xo.type]((xo.b - at) / (xo.b - xo.a));
+      return [g * a, g * b];
+    };
+    let p = gains(from);
+    for (let i = 0; i < l.length; i += K) {
+      const n = Math.min(K, l.length - i), q = gains(from + i + n), da = (q[0] - p[0]) / n, dz = (q[1] - p[1]) / n;
+      for (let j = 0; j < n; j++) { l[i + j] *= p[0] + da * j; r[i + j] *= p[1] + dz * j; }
+      p = q;
     }
   }
+}
+
+const same = (a, b) => a.media === b.media && a.seq === b.seq && a.speed === b.speed && !!a.rev === !!b.rev && !a.ramp?.length && !b.ramp?.length && (a.speed === 1 || !(a.pitch || b.pitch));
+/** 分割しただけで、音がそのまま続いているか */
+const joined = (a, b, fps) => same(a, b) && Math.abs(srcAt(a, a.n / exact(fps)) - b.in) < 1e-3 && a.vol === b.vol && a.pan === b.pan && !a.fo && !b.fi && !chainKey(a.afx) && !chainKey(b.afx) && !a.k?.vol && !b.k?.vol;
+
+/** 大きすぎる音を、割れないようになめらかに抑える。−1dB までは何もしない */
+const soft = (x) => { const a = Math.abs(x); return a <= 0.891 ? x : Math.sign(x) * (0.891 + 0.109 * Math.tanh((a - 0.891) / 0.109)); };
+
+export class Mixer {
+  #units = new Map(); #tracks = new Map(); #busy = null;
+  /** media(id) は Media を返す関数、pos は始める位置。meters を true にすると、メーター用の値を levels にためる */
+  constructor({ p, s, media, pos = 0, meters = false, inner = false }) {
+    this.pos = pos;
+    this.inner = inner;
+    this.levels = meters ? [] : null;
+    this.loud = meters ? new Loudness() : null;
+    this.media = media;
+    this.stamp = 0;
+    this.update(p, s);
+    this.bus = new Bus(s.afx, pos);
+    this.masterKey = chainKey(s.afx);
+  }
+
+  /** 編集されたあとの内容に差しかえる。変わっていない部分は、そのまま続きを鳴らす */
+  update(p, s) {
+    this.p = p; this.s = s; this.stamp++;
+    const keep = new Set(), k = RATE / exact(s.fps), at = (f) => Math.round(f * k);
+    this.plan = s.tracks.filter((t) => t.type === 'a').map((t) => {
+      const units = [];
+      for (const c of t.clips) {
+        const m = c.media && this.media(c.media);
+        if (c.off || !c.speed || (c.seq ? !seqOf(p, c.seq) : !m?.hasAudio)) continue;
+        const head = transSpan(t, c, 'ti'), next = nextOf(t, c), tail = next && !next.off && next.ti ? transSpan(t, next, 'ti') : c.to ? transSpan(t, c, 'to') : null, prev = prevOf(t, c);
+        const key = JSON.stringify([c.media, c.seq && [c.seq, this.stamp], c.f, c.in, c.speed, c.rev, c.ramp, c.pitch, c.ch, s.fps, chainKey(c.afx)]);
+        let u = this.#units.get(c.id);
+        if (u && u.key !== key) { u.close(); u = null; }
+        u ||= new Unit(this, c);
+        const x = (q, out) => q && { a: at(q.f0), b: Math.max(at(q.f0) + 1, at(q.f1)), type: SHAPE[q.x.type] ? q.x.type : 'power', out };
+        Object.assign(u, { key, c, fps: s.fps, c0: at(c.f), c1: at(endOf(c)), s0: at(head ? head.f0 : c.f), s1: at(tail ? tail.f1 : endOf(c)), xi: x(head), xo: x(tail), fi: at(Math.min(c.fi || 0, c.n)), fo: at(Math.min(c.fo || 0, c.n)) });
+        u.softIn = !(prev && !head && joined(prev, c, s.fps)); u.softOut = !(next && !tail && joined(c, next, s.fps));
+        this.#units.set(c.id, u);
+        keep.add(c.id);
+        units.push(u);
+      }
+      return { t, units };
+    });
+    for (const [id, u] of this.#units) if (!keep.has(id)) { u.close(); this.#units.delete(id); }
+    for (const id of this.#tracks.keys()) if (!this.plan.some((x) => x.t.id === id)) this.#tracks.delete(id);
+    const solo = this.plan.some((x) => x.t.solo && !x.t.off);
+    for (const x of this.plan) x.mute = x.t.off || (solo && !x.t.solo);
+  }
+  get empty() { return !this.plan.some((x) => !x.mute && x.units.length); }
 
   /** 続きの n 個分の音を [左, 右] で返す */
   async pull(n) {
-    const L = new Float32Array(n), R = new Float32Array(n), { pos } = this;
-    await Promise.all(this.parts.map(async (p) => {
-      const a = Math.max(pos, p.s0), b = Math.min(pos + n, p.s1);
-      if (b <= a || p.failed) return;
-      let l, r;
-      try {
-        p.sound ||= openSound(p.m, p.o, (a - p.s0) / RATE);
-        [l, r] = await p.sound.pull(b - a);
-      } catch (e) {
-        if (!this.closed) console.warn('音を読み込めませんでした', p.m.name, e);
-        p.failed = true;
-        return;
-      }
-      const { o } = p, len = p.s1 - p.s0;
-      const fin = Math.min(o.fadeIn * RATE, len), fout = Math.min(o.fadeOut * RATE, len);
-      for (let i = 0, u = a - p.s0, k = a - pos; i < b - a; i++, u++, k++) {
-        const rest = len - u;
-        let g = o.vol;
-        if (u < fin) g *= u / fin;
-        if (rest < fout) g *= rest / fout;
-        if (u < p.xIn) g *= Math.sin((u / p.xIn) * (Math.PI / 2));
-        else if (u < EDGE && p.softIn) g *= u / EDGE;
-        if (rest < p.xOut) g *= Math.sin((rest / p.xOut) * (Math.PI / 2));
-        else if (rest < EDGE && p.softOut) g *= rest / EDGE;
-        L[k] += l[i] * g;
-        R[k] += r[i] * g;
-      }
-      if (b === p.s1) p.sound.close();
-    }));
+    while (this.#busy) await this.#busy;
+    let free;
+    this.#busy = new Promise((r) => { free = r; });
+    try { return await this.#pull(n); } finally { this.#busy = null; free(); }
+  }
+  async #pull(n) {
+    const { s } = this, key = chainKey(s.afx);
+    if (key !== this.masterKey) { this.masterKey = key; this.bus = new Bus(s.afx, this.pos); }
+    const [l, r] = await this.bus.render(n, s.afx, (at, m) => this.#mix(at, m)), to = s.vol <= -60 ? 0 : db(s.vol), from = this.gain ?? to, d = (to - from) / n;
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) {
+      const g = from + d * i; l[i] *= g; r[i] *= g;
+      const x = Math.abs(l[i]), y = Math.abs(r[i]);
+      if (x > a) a = x;
+      if (y > b) b = y;
+    }
+    this.gain = to;
+    if (this.levels) { this.levels.push({ at: this.pos, n, master: [a, b], tracks: this.last, gr: this.bus.chain.reduction }); if (this.levels.length > 400) this.levels.splice(0, 200); this.loud.push(l, r); }
+    if (!this.inner) for (let i = 0; i < n; i++) { l[i] = soft(l[i]); r[i] = soft(r[i]); }
     this.pos += n;
-    for (let i = 0; i < n; i++) { L[i] = limit(L[i]); R[i] = limit(R[i]); }
+    return [l, r];
+  }
+
+  async #mix(at, n) {
+    const [L, R] = zeros(n), last = (this.last = {});
+    await Promise.all(this.plan.map(async ({ t, units, mute }) => {
+      if (mute) { for (const u of units) u.close(); this.#tracks.delete(t.id); last[t.id] = [0, 0]; return; }
+      let node = this.#tracks.get(t.id);
+      const key = chainKey(t.afx);
+      if (!node || node.key !== key || node.next !== at) { node = { key, bus: new Bus(t.afx, at), g: node?.key === key ? node.g : null }; this.#tracks.set(t.id, node); }
+      if (!units.length && !key) { node.next = at + n; last[t.id] = [0, 0]; return; }
+      const [l, r] = await node.bus.render(n, t.afx, (a, m) => this.#sum(units, a, m));
+      node.next = at + n;
+      const [x, y] = sides(t.pan), v = t.vol <= -60 ? 0 : db(t.vol), to = [v * x, v * y], from = node.g || to, da = (to[0] - from[0]) / n, dz = (to[1] - from[1]) / n;
+      let pl = 0, pr = 0;
+      for (let i = 0; i < n; i++) {
+        const a = (l[i] *= from[0] + da * i), b = (r[i] *= from[1] + dz * i), p = a < 0 ? -a : a, q = b < 0 ? -b : b;
+        L[i] += a; R[i] += b;
+        if (p > pl) pl = p;
+        if (q > pr) pr = q;
+      }
+      node.g = to;
+      last[t.id] = [pl, pr];
+      if (this.levels) last[t.id].gr = node.bus.chain.reduction;
+    }));
+    return [L, R];
+  }
+  async #sum(units, at, n) {
+    const [L, R] = zeros(n);
+    await Promise.all(units.map(async (u) => {
+      const a = Math.max(at, u.s0), b = Math.min(at + n, u.s1 + Math.round((u.bus?.chain.tail || 0) * RATE));
+      if (b <= a) { if (at >= u.s1 && u.pos !== null) u.close(); return; }
+      const got = await u.render(a, b);
+      if (!got) return;
+      for (let i = 0, k = a - at; i < b - a; i++, k++) { L[k] += got[0][i]; R[k] += got[1][i]; }
+    }));
     return [L, R];
   }
 
-  close() {
-    this.closed = true;
-    for (const p of this.parts) p.sound?.close();
-  }
+  /** いまの位置から sec 秒先までに鳴る音を、裏で読んでおく */
+  prefetch(sec) { const n = Math.round(sec * RATE); for (const { units, mute } of this.plan) if (!mute) for (const u of units) u.prefetch(this.pos, n); }
+
+  close() { this.closed = true; for (const u of this.#units.values()) u.close(); }
+}
+
+// ---- まとめて調べる --------------------------------------------------------
+
+/** from〜to コマの音の大きさを測る。{ lufs, peak（dB）, short（いちばん大きい3秒） } */
+export async function measure({ p, s, media, from = 0, to, signal, onProgress }) {
+  const k = RATE / exact(s.fps), a = Math.round(from * k), b = Math.round(to * k), mixer = new Mixer({ p, s, media, pos: a, inner: true }), loud = new Loudness();
+  let short = -Infinity;
+  try {
+    for (let at = a; at < b;) { if (signal?.aborted) return null; const n = Math.min(RATE, b - at); loud.push(...(await mixer.pull(n))); short = Math.max(short, loud.short); at += n; onProgress?.((at - a) / (b - a)); await yieldToUI(); }
+  } finally { mixer.close(); }
+  return { lufs: loud.integrated, peak: loud.peakDb, short };
+}
+/** クリップ1つだけの大きさ（音量の設定やフェードは入れない） */
+export function measureClip({ p, s, media, c, signal }) {
+  const t = { ...newTrack('a', ''), clips: [{ ...c, f: 0, vol: 0, pan: 0, fi: 0, fo: 0, ti: null, to: null, off: false, k: Object.fromEntries(Object.entries(c.k || {}).filter(([x]) => x !== 'vol' && x !== 'pan')) }] };
+  return measure({ p, s: { ...s, tracks: [t], afx: [], vol: 0 }, media, to: c.n, signal });
 }

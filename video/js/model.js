@@ -88,7 +88,7 @@ export function withDefaults(p) {
     return o;
   };
   const track = (t) => ({ ...newTrack(t.type, t.name), ...t, ...(t.type === 'c' ? { st: { ...CAP_STYLE, ...t.st } } : {}), clips: t.clips.map(clip) });
-  return { ...createProject(), ...p, seqs: p.seqs.map((s) => ({ ...createSeq({ v: 0, a: 0 }), ...s, tracks: s.tracks.map(track) })) };
+  return { ...createProject(), ...p, assets: (p.assets || []).map((a) => ({ name: '', bin: null, label: '', note: '', at: 0, ...a })), seqs: p.seqs.map((s) => ({ ...createSeq({ v: 0, a: 0 }), ...s, tracks: s.tracks.map(track) })) };
 }
 
 /** 素材から、映像と音声のクリップ（組）を作る。fps はシーケンスのコマ数 */

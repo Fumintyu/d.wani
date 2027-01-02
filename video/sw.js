@@ -1,11 +1,14 @@
 // 一度開いたあとは、電波がなくても使えるようにするための裏方。
 // つながっているときは必ず新しいファイルを取りに行くので、更新しても古いまま残ることはない。
 
-const CACHE = 'wanicut-1';
+const CACHE = 'wanicut-2';
 const CORE = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'vendor/mediabunny.min.mjs',
-  ...['audio', 'export-ui', 'exporter', 'gl', 'home', 'icons', 'main', 'media', 'panel', 'player', 'presets', 'project', 'render', 'stage', 'storage', 'store',
-    'text', 'timeline', 'ui', 'util'].map((n) => `js/${n}.js`),
+  ...['actions', 'analyze', 'anim', 'app', 'audio', 'auto', 'auto-pic', 'bin', 'caps', 'chapters', 'cmds', 'color', 'desk', 'dialogs', 'dock', 'dsp',
+    'export-ui', 'exporter', 'files', 'fonts', 'fx', 'gif', 'gpu', 'grade', 'home', 'icons', 'job', 'keys', 'lane', 'legacy', 'library', 'lists',
+    'main', 'match', 'media', 'meters', 'mixer', 'mobile', 'model', 'monitor', 'motion', 'ops', 'pack', 'player', 'presets', 'probe', 'program',
+    'props', 'proxy', 'quick', 'rec', 'render', 'samples', 'scene', 'scopes', 'shape', 'source', 'speech', 'stab', 'storage', 'store', 'subs',
+    'text', 'time', 'timeline', 'touch', 'trans', 'ui', 'util', 'wheels', 'xml'].map((n) => `js/${n}.js`),
 ];
 
 self.addEventListener('install', (e) => {

@@ -8,7 +8,7 @@ import { quickPic } from './quick.js';
 import { prefs } from './store.js';
 import { exact, nearestFps } from './time.js';
 import { ask, askText, btn, heading, holdOn, iconBtn, matches, openDialog, openMenu, search, toast } from './ui.js';
-import { clamp, fmtBytes, fmtSpan, fmtTime, h, rafOnce, uid } from './util.js';
+import { clamp, debounce, fmtBytes, fmtSpan, fmtTime, h, rafOnce, uid } from './util.js';
 
 const SORTS = [['at', '読み込んだ順'], ['name', '名前'], ['dur', '長さ'], ['kind', '種類'], ['used', '使った回数']];
 const KIND = { video: '動画', image: '写真', audio: '音声' };
@@ -32,9 +32,11 @@ export class Bin {
       this.el.append(this.foot);
     }
     const go = rafOnce(() => this.render());
-    store.on('change', go); store.on('prefs', go);
+    // シーケンスの小さな絵は、編集が落ち着いてから描き直す
+    const seqs = debounce(() => { if (!this.el.isConnected || !A.p) return; for (const x of this.items || []) if (x.kind === 'seq') { const s = seqOf(A.p, x.s.id); if (s) { x.s = s; this.#draw(x); } } }, 350);
+    store.on('change', () => { go(); seqs(); }); store.on('prefs', go);
     store.on('load', () => { this.folder = null; this.sel.clear(); this.#sig = ''; go(); });
-    store.on('media', (m) => { if (m) this.#paint(m.id); go(); });
+    store.on('media', (m) => { if (m) this.#paint(m.id); go(); seqs(); });
     A.on('reveal', (id) => this.reveal(id));
     this.list.addEventListener('pointerdown', (e) => { if (e.target === this.list && !e.button) this.#band(e); });
     this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target === this.list) openMenu(this.#blank(), { x: e.clientX, y: e.clientY }); });
