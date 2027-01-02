@@ -385,6 +385,10 @@ export class Timeline {
       c.fillStyle = 'rgba(255,217,74,.22)'; c.fillRect(this.X(a), RULER - 9, (b - a) * this.z, 9);
       c.fillStyle = EYE; for (const [f, d] of [[s.in, 1], [s.out, -1]]) if (f !== null) { const x = this.X(f); c.fillRect(d > 0 ? x : x - 3, RULER - 12, 3, 12); c.fillRect(d > 0 ? x : x - 7, RULER - 12, 7, 2); }
     }
+    // 先に描いてある所は緑、再生が追いつかなかった所は赤
+    const { bakes } = this.A, bar = (a, b, color) => { const x = this.X(a), w = (b - a) * this.z; if (x < W && x + w > 0) { c.fillStyle = color; c.fillRect(x, RULER - 3, Math.max(1, w), 3); } };
+    for (const [a, b] of bakes.hot(s)) bar(a, b, '#ff5a4a');
+    for (const g of bakes.ready(s)) bar(g.a, g.b, '#3ecb7f');
     for (const m of s.marks) {
       const x = this.X(m.f), on = this.A.store.pick?.kind === 'mark' && this.A.store.pick.id === m.id;
       if (m.n) { c.fillStyle = m.color; c.globalAlpha = 0.45; c.fillRect(x, 17, m.n * this.z, 5); c.globalAlpha = 1; }

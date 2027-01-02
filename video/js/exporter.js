@@ -142,6 +142,33 @@ async function leveled(opt, from, to, target, onProgress) {
  * 書き出す。返り値は { blob, ext, mime, w, h }
  *  o … { p, s, media, luts, format, w, h, fps, bps, abps, from, to（コマ）, alpha, lufs（音量をそろえる目標）, onProgress(割合, canvas, 説明), signal }
  */
+/**
+ * 再生用に、決めた所だけを描いて、短い動画に分ける（音と字幕は入れない）。parts … [[はじめ, 終わり], …]
+ * onpart(番号, できた動画) は1つできるたび、tick(描いた枚数, 絵) は1枚ごとに呼ぶ。tick が投げたら、そこでやめる
+ */
+export async function prerender({ p, s, media, luts, w, h, bps, parts, onpart, tick }) {
+  const q = { ...s, tracks: s.tracks.filter((t) => t.type === 'v') }, F = exact(s.fps), list = parts.flatMap(([a, b]) => Array.from({ length: b - a }, (_, i) => a + i));
+  await Promise.race([whenFontsReady(p), sleep(8000)]);
+  let codec = null;
+  for (const x of ['avc', 'vp9', 'vp8']) if (await videoOk(x, w, h, F, bps)) { codec = x; break; }
+  if (!codec) throw new Error('このブラウザでは、動画を作る機能が使えません。');
+  const painter = new Painter({ p, s: q, media, w, h, total: list.length, at: (i) => list[i], luts });
+  let at = 0, out = null;
+  try {
+    for (const [j, [a, b]] of parts.entries()) {
+      const { target, finish } = blobTarget(), mp4 = codec === 'avc', src = new MB.CanvasSource(painter.canvas, { codec, quality: rate(bps), keyFrameInterval: 0.5 });
+      out = new MB.Output({ target, format: mp4 ? new MB.Mp4OutputFormat({ fastStart: false }) : new MB.WebMOutputFormat() });
+      out.addVideoTrack(src, { frameRate: F });
+      await out.start();
+      for (let i = 0; i < b - a; i++, at++) { await painter.draw(at); await src.add(i / F, 1 / F); await tick(at + 1, painter.canvas); }
+      src.close();
+      await out.finalize();
+      out = null;
+      await onpart(j, finish(mp4 ? 'video/mp4' : 'video/webm'));
+    }
+  } finally { if (out) await out.cancel().catch(() => {}); painter.close(); }
+}
+
 export async function exportMovie(o) {
   const { p, media, luts, format, w, h, fps, bps, abps = 192000, alpha = false, lufs = null, onProgress, signal } = o, fmt = formatOf(format), F = exact(o.s.fps), from = o.from ?? 0, to = o.to ?? lengthOf(o.s), sec = (to - from) / F;
   let { s } = o;

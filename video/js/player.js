@@ -18,13 +18,13 @@ const AHEAD = 1; // 次のクリップは1秒前から読み始める
 class Plan {
   #maps = new Map();
   /** at(i) は i 番目に映すコマ。範囲の外なら null。くり返し再生では lap（何周目か）も返す。cams() が真なら、切りかえ用の全部のカメラも読む */
-  constructor(src, at, cams) { this.src = src; this.at = at; this.cams = cams; }
+  constructor(src, at, cams, scene) { this.src = src; this.at = at; this.cams = cams; this.scene = scene; }
   need(i) {
     let m = this.#maps.get(i);
     if (m) return m;
     m = new Map();
     const x = this.at(i);
-    if (x) { const add = (e) => m.set(`${e.key}#${x.lap}`, e); gather(this.src.p, this.src.s, x.f, add); if (this.cams?.()) gatherCams(this.src.p, this.src.s, x.f, add); }
+    if (x) { const add = (e) => m.set(`${e.key}#${x.lap}`, e); gather(this.src.p, this.scene(x.f), x.f, add); if (this.cams?.()) gatherCams(this.src.p, this.src.s, x.f, add); }
     this.#maps.set(i, m);
     return m;
   }
@@ -162,7 +162,7 @@ export class Player extends Emitter {
     this.emit('state');
     this.emit('time');
     const ac = this.#audio(), step = (this.step = Math.max(1, Math.ceil((Math.abs(rate) * this.fps) / 61)));
-    this.#plan = new Plan(this.src, (i) => this.#frameAt(i), () => this.cams);
+    this.#plan = new Plan(this.src, (i) => this.#frameAt(i), () => this.cams, (f) => this.#scene(f));
     this.#i = 0;
     this.#openStreams(0);
     const sound = this.#sound(start), first = sound.next();
@@ -187,6 +187,7 @@ export class Player extends Emitter {
       if (i === last) return;
       // 描くのが追いつかない機械では、コマの間の絵を軽い作り方にする（書き出しは変わらない）
       late += ((i - last) * step > 2.5 && last >= 0 ? 0.1 : 0) - late * 0.1;
+      if (rate === 1 && i > 5 && i - last < this.fps) this.pace?.(x.f, i - last - 1);
       if (late > 0.6) this.renderer.lite = true;
       last = i;
       this.#i = i;
@@ -197,6 +198,9 @@ export class Player extends Emitter {
     };
     tick();
   }
+
+  /** 再生中に f コマ目で映すシーケンス。先に描いておいた所（bake.js）なら、その動画を1本だけ置いたものになる */
+  #scene(f) { return (this.playing && !this.cams && !this.showAlpha && !this.renderer.plain && this.swap?.(f)) || this.src.s; }
 
   /** i 番目に映すコマ */
   #frameAt(i) {
@@ -408,7 +412,7 @@ export class Player extends Emitter {
       this.emit('paint');
       return;
     }
-    this.renderer.draw(p, s, at, (q) => this.#image(q, lap), { high: !this.playing, alpha: this.showAlpha, tap: this.tap });
+    this.renderer.draw(p, this.#scene(at), at, (q) => this.#image(q, lap), { high: !this.playing, alpha: this.showAlpha, tap: this.tap });
     this.emit('paint');
   }
 

@@ -27,7 +27,7 @@ const thaw = ({ head, clips }) => JSON.parse(head, (key, v) => (key === 'clips' 
 function equal(a, b) { if (a.head !== b.head || a.clips.size !== b.clips.size) return false; for (const [id, j] of a.clips) if (b.clips.get(id) !== j) return false; return true; }
 
 /** 画面の好み。この端末に覚えておく */
-const PREFS = { snap: true, linked: true, magnet: false, scrub: true, tc: 'tc', quality: 1, auto: true, safe: false, guides: false, rulers: false, transparent: false, thumbs: 'all', waves: true, keysOn: true, names: true, fxBadge: true, proxy: true, keys: {}, work: 'edit', docks: {}, loop: false, follow: 'page', transV: 'dissolve', transA: 'power', transN: 1, still: 5, recentFx: [], favFx: [], volume: 1, ease: 'io', big: false, camCut: false };
+const PREFS = { snap: true, linked: true, magnet: false, scrub: true, tc: 'tc', quality: 1, auto: true, safe: false, guides: false, rulers: false, transparent: false, thumbs: 'all', waves: true, keysOn: true, names: true, fxBadge: true, proxy: true, keys: {}, work: 'edit', docks: {}, loop: false, follow: 'page', transV: 'dissolve', transA: 'power', transN: 1, still: 5, recentFx: [], favFx: [], volume: 1, ease: 'io', big: false, camCut: false, bake: true, hotSeen: 0 };
 export const prefs = { ...PREFS };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('wanicut-pro') || '{}')); } catch { /* 使えないブラウザでは、毎回はじめの設定 */ }
 const keepPrefs = debounce(() => { try { localStorage.setItem('wanicut-pro', JSON.stringify(prefs)); } catch { /* 覚えられなくても困らない */ } }, 300);

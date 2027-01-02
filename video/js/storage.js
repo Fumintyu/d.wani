@@ -50,7 +50,9 @@ export async function removeProject(id) {
 
 export const getMedia = (id) => run('media', 'readonly', (s) => s.get(id));
 export const removeMedia = (id) => run('media', 'readwrite', (s) => s.delete(id));
-export const putMedia = ({ id, name, blob }) => run('media', 'readwrite', (s) => s.put({ id, name, blob, addedAt: Date.now() }));
+export const putMedia = ({ id, name, blob, info }) => run('media', 'readwrite', (s) => s.put({ id, name, blob, addedAt: Date.now(), ...(info && { info }) }));
+/** id が head で始まるもの全部 */
+export const listMedia = (head) => run('media', 'readonly', (s) => s.getAll(IDBKeyRange.bound(head, `${head}\uffff`)));
 
 // ---- 自動バックアップ ------------------------------------------------------
 
@@ -71,11 +73,11 @@ export const mediaIds = (p) => (p.seqs ? [...mediaIn(p), ...(p.luts || []).map((
  * 別のタブで読み込んだばかりの素材を消さないよう、1時間たっていないものは残す（sure に入れたidはすぐ消す）
  */
 export async function sweep(sure = []) {
-  const used = new Set((await run('projects', 'readonly', (s) => s.getAll())).flatMap((r) => mediaIds(r.p)));
+  const used = new Set((await run('projects', 'readonly', (s) => s.getAll())).flatMap((r) => [`bake:${r.id}`, ...mediaIds(r.p)]));
   for (const v of await run('versions', 'readonly', (s) => s.getAll())) for (const id of mediaIds(JSON.parse(v.json))) used.add(id);
   const ids = await run('media', 'readonly', (s) => s.getAllKeys()), extra = [];
   for (const id of ids) {
-    const base = id.replace(/^proxy:/, '');
+    const base = id.startsWith('bake:') ? id.split(':', 2).join(':') : id.replace(/^proxy:/, ''); // 先に描いておいた分は、作品があるあいだ残す
     if (!used.has(base) && (sure.includes(base) || Date.now() - ((await getMedia(id))?.addedAt || 0) > 3600000)) extra.push(id);
   }
   if (extra.length) await run('media', 'readwrite', (s) => { for (const id of extra) s.delete(id); });

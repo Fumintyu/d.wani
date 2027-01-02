@@ -194,6 +194,7 @@ export function prefsDialog(A, page = 'edit') {
     play: ['再生', () => [
       row('プレビューの画質', segment({ label: 'プレビューの画質', items: [[1, 'フル'], [0.5, '1/2'], [0.25, '1/4']], get: () => prefs.quality, set: (v) => { store.pref('quality', v); } })),
       sw('proxy', '軽いコピー（プロキシ）を使う', '作ってある素材だけ。書き出しでは元のファイルを使います', (v) => { player.useProxy = v; player.redraw(); }),
+      sw('bake', '先に描いておいた分を使う', '目盛りに緑の線が出ている所。止まっているときと書き出しでは、いつも本物を描きます'),
       sw('scrub', '動かしながら音を聞く', null, (v) => { player.scrubSound = v; }), sw('loop', 'くり返し再生', null, (v) => { player.loop = v; }),
       row('再生中のスクロール', select({ label: '再生中のスクロール', items: [['page', 'ページごとに'], ['smooth', 'なめらかに'], ['none', '動かさない']], get: () => prefs.follow, set: set('follow') })),
     ]],
@@ -273,6 +274,7 @@ export function helpDialog(A, page = 'start') {
     keys: ['よく使うキー', () => { const set = [['再生', ['play', 'jkl-j', 'jkl-k', 'jkl-l', 'prev', 'next', 'prevE', 'nextE', 'top', 'end']], ['切る・つなぐ', ['split', 'splitAll', 'trimIn', 'trimOut', 'extend', 'rdel', 'trans', 'snap', 'lift', 'extract']], ['範囲と目印', ['in', 'out', 'markClip', 'clearIO', 'marker', 'nextM']], ['そのほか', ['undo', 'redo', 'copy', 'paste', 'pasteAttr', 'text', 'speed', 'gain', 'export', 'fit', 'max']]]; return [h('div', { class: 'kcols' }, set.map(([t, ids]) => h('section', null, h('h3', null, t), ids.map((id) => A.cmds.find((c) => c.id === id)).filter(Boolean).map((c) => h('p', null, h('span', null, c.name.replace(/…$/, '').replace(/（.*）$/, '')), key(c.id)))))), h('div', { class: 'btns' }, btn('keys', '全部見る・変える', () => { d.close(); keysDialog(A); }, { class: 'tiny' }))]; }],
     tips: ['こつ', () => [h('dl', { class: 'qa' }, [
       ['長い動画がカクカクする', 'プレビュー右下の画質を「1/2」や「1/4」にするか、素材を右クリックして「軽いコピーを作る」を選びます。書き出しは、いつも元の画質です。'],
+      ['エフェクトを重ねた所だけカクカクする', '「自動 → 重い所を先に描いておく」（Enter）を使うと、その所を先に動画にしておき、なめらかに再生します。追いつかなかった所は、目盛りに赤い線で出ます。描いた所は緑の線です。直した所は、自動で本物の表示に戻ります。'],
       ['映像と音を別々に動かしたい', `${A.keys.keysOf('link')[0] ? showKey(A.keys.keysOf('link')[0]) : 'リンク'} でリンクを外します。Alt キーを押しながらクリックすると、片方だけ選べます。`],
       ['まとめて同じ設定にしたい', 'もとのクリップをコピーしてから、ほかのクリップを選んで「属性を貼りつけ」を使います。全体に色をかけたいときは「調整レイヤー」が便利です。'],
       ['顔や名前を隠したい', '「エフェクト」から「モザイク」をかけ、設定でマスクを足して「動きを追いかける」を押します。'],
@@ -310,6 +312,7 @@ export function helpDialog(A, page = 'start') {
     ])]];
     pages.tips = ['こつ', () => [list([
       ['長い動画がカクカクする', '「環境設定 → 再生」で画質を「1/2」や「1/4」にするか、素材を長押しして「軽いコピーを作る」を選びます。書き出しは、いつも元の画質です。'],
+      ['エフェクトを重ねた所だけカクカクする', '右上のメニューの「自動 → 重い所を先に描いておく」で、その所を先に動画にしておくと、なめらかに再生します。追いつかなかった所は目盛りに赤い線、描いた所は緑の線が出ます。'],
       ['映像と音を別々に動かしたい', 'クリップを選んで「音を分ける」を押します。'],
       ['まとめて同じ設定にしたい', '「いくつも選ぶ」で、直したいクリップを順に押して選びます。全体に色をかけたいときは「調整レイヤー」が便利です。'],
       ['顔や名前を隠したい', 'クリップを選んで「追いかける」を押し、隠したい所を四角で囲みます。'],

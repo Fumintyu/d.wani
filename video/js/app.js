@@ -2,6 +2,7 @@
 // PCの画面からもスマホの画面からも、同じものを使う。
 
 import { delKey, dropKeys, getAt, keyAt, setKey, setValue, toggleAnim, valueAt } from './anim.js';
+import { Bakes } from './bake.js';
 import { afxDefaults, afxOf, AFX_PRESETS } from './dsp.js';
 import { renderStill } from './exporter.js';
 import { fxDefaults, fxOf } from './fx.js';
@@ -35,7 +36,7 @@ export class App extends Emitter {
   constructor(canvas) {
     super();
     const store = (this.store = new Store());
-    this.player = new Player(canvas, { get p() { return store.p; }, get s() { return store.s; }, media: store.media });
+    this.player = new Player(canvas, { get p() { return store.p; }, get s() { return store.s; }, media: (id) => store.media(id) || this.bakes?.media(id) });
     const { player } = this;
     player.loop = prefs.loop; player.scrubSound = prefs.scrub; player.useProxy = prefs.proxy; player.setVolume(prefs.volume); player.showAlpha = prefs.transparent;
     // 切れ目の2画面は、ほかのものを選んだら閉じる。再生し終わったら、また出す
@@ -50,6 +51,7 @@ export class App extends Emitter {
     store.on('change', () => player.changed());
     store.on('media', () => player.changed());
     this.rides = new Rides(this);
+    this.bakes = new Bakes(this);
   }
 
   get p() { return this.store.p; }

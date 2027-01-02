@@ -8,6 +8,7 @@ import { board, heard, Job, knob, line, looks } from './job.js';
 import { CAP_STYLE, isVisual, lengthOf, newClip, seqOf, srcAt } from './model.js';
 import * as O from './ops.js';
 import { PEAKS } from './media.js';
+import { bakeDialog } from './bake.js';
 import { proxies } from './proxy.js';
 import { canHear, transcribe } from './speech.js';
 import { prefs } from './store.js';
@@ -26,7 +27,7 @@ const secs = (x) => (x < 60 ? `${x.toFixed(1)}秒` : `${Math.floor(x / 60)}分${
 /** 自動処理を始める */
 export function runAuto(A, kind, o = {}) {
   if (document.querySelector('dialog[open]')) return undefined;
-  return { silence, scenes, beats, duck, caps, sync, track, stab: stabilize, reframe, proxy: proxies }[kind]?.(A, o || {});
+  return { silence, scenes, beats, duck, caps, sync, track, stab: stabilize, reframe, proxy: proxies, bake: bakeDialog }[kind]?.(A, o || {});
 }
 
 // ---- 音の大きさ ------------------------------------------------------------
