@@ -90,7 +90,7 @@ export async function packProject(p, { thumb = null, duration = 0, withMedia = t
 }
 
 /** まとめたファイルか、ZIPを広げたフォルダーから、作品を保存場所に戻す。作品の id を返す */
-export async function unpackProject(input, { onprogress } = {}) {
+export async function unpackProject(input, { onprogress, signal = null } = {}) {
   const box = Array.isArray(input) ? new Map(input.map((f) => [f.name, f])) : await unzip(input), json = [...box].find(([n]) => /(^|\/)project\.json$/.test(n));
   if (!json) throw new Error('作品のファイルではありません');
   const q = JSON.parse(await json[1].text()), root = json[0].replace(/project\.json$/, '');
@@ -98,6 +98,7 @@ export async function unpackProject(input, { onprogress } = {}) {
   const list = q.media || [], { project: p } = q;
   let n = 0;
   for (const m of list) {
+    signal?.throwIfAborted();
     const b = m.file && (box.get(root + m.file) || box.get(m.file) || box.get(m.file.split('/').pop())), was = b && (await getMedia(m.id).catch(() => null));
     if (b && !was) await putMedia({ id: m.id, name: m.name, blob: new File([b], m.name, { type: m.type }) });
     onprogress?.(++n / list.length);

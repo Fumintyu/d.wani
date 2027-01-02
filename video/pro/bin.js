@@ -4,6 +4,7 @@ import { importTo, pickFiles } from './files.js';
 import { icon } from './icons.js';
 import { lengthOf, seqOf } from './model.js';
 import { LABELS } from './presets.js';
+import { quickPic } from './quick.js';
 import { prefs } from './store.js';
 import { exact, nearestFps } from './time.js';
 import { ask, askText, btn, heading, holdOn, iconBtn, matches, openDialog, openMenu, search, toast } from './ui.js';
@@ -116,15 +117,13 @@ export class Bin {
     if (!cv) return;
     const d = Math.min(2, devicePixelRatio || 1), W = (cv.width = Math.round(150 * d)), H = (cv.height = Math.round(84 * d)), g = cv.getContext('2d'), { m } = x;
     g.fillStyle = '#0c0e0d'; g.fillRect(0, 0, W, H);
-    if (x.kind === 'seq') { const im = this.#seqPic(x.s); g.fillStyle = '#202523'; if (im) fitDraw(g, im, W, H); g.fillStyle = 'rgba(10,12,11,.55)'; g.fillRect(0, H - 17 * d, W, 17 * d); const len = Math.max(1, lengthOf(x.s)); x.s.tracks.filter((t) => t.clips.length).slice(0, 5).forEach((t, i) => { g.fillStyle = t.type === 'a' ? '#3d8f65' : '#5f86b8'; for (const c of t.clips) g.fillRect((c.f / len) * W, H - (15 - i * 3) * d, Math.max(1, (c.n / len) * W - d), 2 * d); }); return; }
+    if (x.kind === 'seq') { const { s } = x, c = s.tracks.filter((t) => t.type === 'v').flatMap((t) => t.clips).filter((y) => y.media || y.seq).sort((a, b) => a.f - b.f)[0], q = Math.min(W / s.w, H / s.h); if (c) quickPic(this.A, g, s, c.f + Math.min(c.n - 1, Math.round(s.fps / 2)), (W - s.w * q) / 2, (H - s.h * q) / 2, s.w * q, s.h * q); g.fillStyle = 'rgba(10,12,11,.55)'; g.fillRect(0, H - 17 * d, W, 17 * d); const len = Math.max(1, lengthOf(x.s)); x.s.tracks.filter((t) => t.clips.length).slice(0, 5).forEach((t, i) => { g.fillStyle = t.type === 'a' ? '#3d8f65' : '#5f86b8'; for (const c of t.clips) g.fillRect((c.f / len) * W, H - (15 - i * 3) * d, Math.max(1, (c.n / len) * W - d), 2 * d); }); return; }
     if (!m) return;
     if (m.kind === 'audio') { if (!m.peaks) return; g.fillStyle = '#3d8f65'; for (let i = 0; i < W; i += 2) { const v = Math.max(0.01, m.peaks.max(0, (i / W) * m.duration, ((i + 2) / W) * m.duration)); g.fillRect(i, H / 2 - v * H * 0.44, 1.4, v * H * 0.88); } return; }
     const im = m.thumbFor(m.kind === 'video' ? (k ?? Math.min(0.1, 1 / Math.max(1, m.duration))) * m.duration : 0, m.duration / 20);
     if (im) fitDraw(g, im, W, H);
     if (k !== null) { g.fillStyle = '#ff6a5c'; g.fillRect(k * W - d, 0, 2 * d, H); }
   }
-  /** シーケンスの絵は、いちばん下の映像の最初のコマで代わりにする */
-  #seqPic(s) { const c = s.tracks.filter((t) => t.type === 'v').flatMap((t) => t.clips).filter((x) => x.media).sort((a, b) => a.f - b.f)[0]; return c && this.A.store.medias.get(c.media)?.thumbAt(c.in + 0.5); }
 
   // ---- 選ぶ・動かす ----
 

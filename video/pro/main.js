@@ -48,8 +48,8 @@ const home = new Home(homeEl, {
   blank: (size) => enter(() => store.create({ w: size?.w, h: size?.h })).then(() => { if (size) A.s.fixed = size.id !== '16:9'; }),
   open: (id) => enter(() => store.open(id), id),
   async load(files) {
-    const stop = loading('作品を読みこんでいます…'), pack = files.find((f) => f.name !== 'project.json' && isPack(f));
-    try { const r = await unpackProject(pack || files, { onprogress: (k) => stop.text(`作品を読みこんでいます… ${Math.round(k * 100)}%`) }); stop(); await this.open(r.id); if (r.lost) toast('素材の入っていない作品ファイルです。赤い素材を押して、元のファイルを選び直してください。', { ms: 9000 }); } catch (e) { stop(); console.warn(e); toast(e.name === 'QuotaExceededError' ? '端末の空き容量が足りません。' : 'ワニカットの作品ファイルとして開けませんでした。', { bad: true }); }
+    const quit = new AbortController(), stop = loading('作品を読みこんでいます…', () => quit.abort()), pack = files.find((f) => f.name !== 'project.json' && isPack(f));
+    try { const r = await unpackProject(pack || files, { signal: quit.signal, onprogress: (k) => stop.text(`作品を読みこんでいます… ${Math.round(k * 100)}%`) }); stop(); await this.open(r.id); if (r.lost) toast('素材の入っていない作品ファイルです。赤い素材を押して、元のファイルを選び直してください。', { ms: 9000 }); } catch (e) { stop(); if (e.name === 'AbortError') return; console.warn(e); toast(e.name === 'QuotaExceededError' ? '端末の空き容量が足りません。' : 'ワニカットの作品ファイルとして開けませんでした。', { bad: true }); }
   },
   pack: (p, info) => packDialog(A, p, info),
   pref: (k, v) => store.pref(k, v),

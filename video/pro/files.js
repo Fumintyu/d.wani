@@ -19,21 +19,24 @@ export function pickFiles(accept = MEDIA, multiple = true) {
 }
 
 let waiting = 0;
-/** 待ち時間の表示。返り値を呼ぶと消える。.text(文) で中身を変えられる */
-export function loading(text) {
-  const el = $('#loading');
+/** 待ち時間の表示。返り値を呼ぶと消える。.text(文) で中身を変えられる。onstop を渡すと、少したってから「やめる」を出す */
+export function loading(text, onstop = null) {
+  const el = $('#loading'), p = el.querySelector('p');
   waiting++;
-  el.lastElementChild.textContent = text;
-  const id = setTimeout(() => { el.hidden = false; }, 180), stop = () => { if (stop.done) return; stop.done = true; clearTimeout(id); if (--waiting <= 0) { waiting = 0; el.hidden = true; } };
-  stop.text = (t) => { el.lastElementChild.textContent = t; };
+  p.textContent = text;
+  const b = onstop && btn(null, 'やめる', () => { b.disabled = true; p.textContent = 'やめています…'; onstop(); });
+  const id = setTimeout(() => { el.hidden = false; }, 180), id2 = b && setTimeout(() => el.append(b), 1500);
+  const stop = () => { if (stop.done) return; stop.done = true; clearTimeout(id); clearTimeout(id2); b?.remove(); if (--waiting <= 0) { waiting = 0; el.hidden = true; } };
+  stop.text = (t) => { if (!b?.disabled) p.textContent = t; };
   return stop;
 }
 
 /** ファイルを素材として読み込む。読めなかったものは理由をまとめて知らせる */
 export async function importTo(A, files, { bin = null } = {}) {
   if (!files.length) return [];
-  const stop = loading('読み込んでいます…'), { ok, bad } = await A.store.importFiles(files, { bin, onprogress: (i, n) => stop.text(n > 1 ? `読み込んでいます… ${Math.min(i + 1, n)}/${n}` : '読み込んでいます…') });
+  const quit = new AbortController(), stop = loading('読み込んでいます…', files.length > 1 ? () => quit.abort() : null), { ok, bad } = await A.store.importFiles(files, { bin, signal: quit.signal, onprogress: (i, n) => stop.text(n > 1 ? `読み込んでいます… ${Math.min(i + 1, n)}/${n}` : '読み込んでいます…') });
   stop();
+  if (quit.signal.aborted) toast(ok.length ? `途中でやめました。先に読み込めた${ok.length}個は、素材に入っています。` : '読み込みをやめました。');
   for (const m of ok) if (m.note) toast(`「${m.name}」${m.note}`, { bad: true });
   if (bad.length === 1) toast(`「${bad[0].name}」${bad[0].text}`, { bad: true });
   if (bad.length > 1) { const d = openDialog([h('h2', null, `${bad.length}個のファイルを読み込めませんでした`), h('ul', { class: 'bad-list' }, bad.map((x) => h('li', null, h('b', null, x.name), x.text))), h('div', { class: 'dialog-row' }, btn(null, 'わかりました', () => d.close(), { class: 'go' }))], { title: '読み込めなかったファイル', className: 'small' }); }

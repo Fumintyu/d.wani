@@ -3,6 +3,7 @@
 import { isAnimated, setKey, setValue, valueAt } from './anim.js';
 import { fontCss, loadFont } from './fonts.js';
 import { fxOf } from './fx.js';
+import { showKey } from './keys.js';
 import { isVisual, lengthOf, seqOf } from './model.js';
 import { Monitor } from './monitor.js';
 import * as O from './ops.js';
@@ -29,7 +30,7 @@ export class Program extends Monitor {
     this.stage.append(this.svg, this.pen);
     this.paint = rafOnce(() => this.#paint());
     this.onfit = () => { this.paint(); this.#placePen(); };
-    const c = (id, ic, label, cls = '') => iconBtn(ic, label, () => A.run(id), { class: cls, 'data-cmd': id });
+    const c = (id, ic, label, cls = '') => iconBtn(ic, label, () => A.run(id), { class: cls, 'data-cmd': id, 'data-hint': id, 'data-key': showKey(A.keys?.keysOf(id)[0]) });
     this.qual = this.quality();
     this.bar.append(h('div', { class: 'mon-l' }, this.time, this.zoomB), h('div', { class: 'mon-c' }, c('marker', 'marker', 'マーカーを追加', 'w3'), c('in', 'markIn', 'インをマーク', 'w2'), c('out', 'markOut', 'アウトをマーク', 'w2'), c('goIn', 'goIn', 'インへ移動', 'w3'), c('prevE', 'prevE', '前の切れ目へ', 'w1'), c('prev', 'prevF', '1コマ戻る'), this.play, c('next', 'nextF', '1コマ進む'), c('nextE', 'nextE', '次の切れ目へ', 'w1'), c('goOut', 'goOut', 'アウトへ移動', 'w3'), c('lift', 'lift', 'リフト（範囲を消す）', 'w3'), c('extract', 'extract', '抽出（範囲を消して詰める）', 'w3'), c('still', 'camera', 'いまの画面を画像で保存', 'w2'), c('loop', 'loop', 'くり返し再生', 'w3'), c('safe', 'safe', 'セーフマージン', 'w3')), h('div', { class: 'mon-r' }, this.qual, iconBtn('full', '全画面', () => this.full(), { class: 'w2' }), this.total));
     const { store, player } = A;

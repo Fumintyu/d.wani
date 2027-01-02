@@ -98,9 +98,10 @@ export class Store extends Emitter {
   // ---- 素材を加える ----
 
   /** ファイルを読み込んで素材にする。{ ok: [素材], bad: [{ name, text }] } を返す */
-  async importFiles(files, { bin = null, onprogress, quiet = false } = {}) {
+  async importFiles(files, { bin = null, onprogress, quiet = false, signal = null } = {}) {
     const ok = [], bad = [], list = [...files], token = this.token;
     for (const [i, file] of list.entries()) {
+      if (signal?.aborted) break;
       onprogress?.(i, list.length, file.name);
       const name = file.name || '名前のない素材';
       try {

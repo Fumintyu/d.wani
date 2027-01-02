@@ -33,7 +33,9 @@ export class Keys {
   #map = new Map();
   constructor(cmds, { run, busy }) { this.cmds = cmds; this.run = run; this.busy = busy; this.build(); addEventListener('keydown', (e) => this.#down(e), true); }
   keysOf(id) { return prefs.keys[id] ?? this.cmds.find((c) => c.id === id)?.keys ?? []; }
-  build() { this.#map.clear(); for (const c of this.cmds) for (const k of this.keysOf(c.id)) if (k && !this.#map.has(k)) this.#map.set(k, c); }
+  build() { this.#map.clear(); for (const c of this.cmds) for (const k of this.keysOf(c.id)) if (k && !this.#map.has(k)) this.#map.set(k, c); this.hints(); }
+  /** ボタンの説明に出すキーを、いまの割り当てに合わせる */
+  hints(root = document) { for (const b of root.querySelectorAll('[data-hint]')) b.dataset.key = showKey(this.keysOf(b.dataset.hint)[0]); }
   ownerOf(combo) { return this.#map.get(combo) || null; }
 
   #down(e) {

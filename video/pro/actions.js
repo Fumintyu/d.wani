@@ -106,7 +106,7 @@ export async function packDialog(A, p = null, info = null) {
     try {
       const blob = await packProject(p, { ...info, withMedia, signal: stopper.signal, onprogress: (k) => { bar.style.width = k * 100 + '%'; num.textContent = Math.floor(k * 100) + '%'; } });
       const save = async () => { if ((await saveFile(blob, `${safeName(p.name || '名前のない作品')}${EXT}`)) !== false) toast('作品をファイルに書き出しました。'); };
-      body.replaceChildren(h('p', null, `できました（${fmtBytes(blob.size)}）。最初の画面の「作品ファイルを開く」から、別のパソコンでも続きを編集できます。`), h('div', { class: 'dialog-row' }, btn('save', 'ファイルを保存', save, { class: 'go' })));
+      body.replaceChildren(h('p', null, `できました（${fmtBytes(blob.size)}）。最初の画面の「ファイル」から開くと、別のパソコンでも続きを編集できます。`), h('div', { class: 'dialog-row' }, btn('save', 'ファイルを保存', save, { class: 'go' })));
       if (!window.wanicutHost) save();
     } catch (e) { if (e.name === 'AbortError') return; console.warn(e); body.replaceChildren(h('p', null, 'まとめている途中で問題が起きました。空き容量を確かめて、もう一度試してください。')); }
   };

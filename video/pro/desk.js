@@ -27,9 +27,9 @@ import { TOOLS } from './app.js';
 class TimelinePane {
   constructor(A) {
     this.A = A;
-    const tl = (this.tl = A.tl = new Timeline(A)), { store, player } = A, cmd = (id, ic, label, cls = '') => iconBtn(ic, label, () => A.run(id), { class: cls, 'data-cmd': id, 'data-key': showKey(A.keys?.keysOf(id)[0]) });
+    const tl = (this.tl = A.tl = new Timeline(A)), { store, player } = A, cmd = (id, ic, label, cls = '') => iconBtn(ic, label, () => A.run(id), { class: cls, 'data-cmd': id, 'data-hint': id, 'data-key': showKey(A.keys?.keysOf(id)[0]) });
     this.tabs = h('div', { class: 'seqs', role: 'tablist', 'aria-label': 'シーケンス' });
-    this.tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': '道具' }, TOOLS.map((t) => h('button', { type: 'button', class: 'ib', 'data-tool': t.id, 'data-tip': t.name, 'data-key': t.id.toUpperCase(), 'data-side': 'right', 'aria-label': t.name, html: cmd('tool-' + t.id, t.icon, t.name).innerHTML, onclick: () => A.setTool(t.id) })));
+    this.tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': '道具' }, TOOLS.map((t) => h('button', { type: 'button', class: 'ib', 'data-tool': t.id, 'data-tip': t.name, 'data-hint': 'tool-' + t.id, 'data-key': showKey(A.keys?.keysOf('tool-' + t.id)[0]), 'data-side': 'right', 'aria-label': t.name, html: cmd('tool-' + t.id, t.icon, t.name).innerHTML, onclick: () => A.setTool(t.id) })));
     this.time = timeField({ get: () => player.shown, fps: () => A.s?.fps || 30, set: (f) => player.seek(f), label: '再生位置', cls: 'hot big' });
     tl.corner.append(this.time);
     const zoom = slider({ label: 'タイムラインの拡大・縮小', min: 0.002, max: 40, step: 0.0001, log: true, get: () => tl.z, set: (v) => tl.zoom(v) });

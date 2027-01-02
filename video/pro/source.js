@@ -1,5 +1,6 @@
 // 素材ビューアー。素材をひとつだけ映して、使う範囲（イン・アウト）を決めてからタイムラインに置く。
 
+import { showKey } from './keys.js';
 import { clipsFrom, createSeq, seqOf } from './model.js';
 import { Monitor } from './monitor.js';
 import { Player } from './player.js';
@@ -21,9 +22,9 @@ export class Source extends Monitor {
     this.none = h('div', { class: 'void' }, h('p', null, A.phone ? '素材の一覧で選ぶと、ここに出ます' : '素材の一覧でダブルクリックすると、ここに出ます'), h('small', null, '使う範囲を決めてから、タイムラインに置けます'));
     this.stage.append(this.wave);
     this.view.append(this.head, this.none);
-    const c = (ic, label, run, cls = '', key = '') => iconBtn(ic, label, run, { class: cls, 'data-key': key });
+    const c = (ic, label, run, cls = '', key = '') => iconBtn(ic, label, run, { class: cls, 'data-hint': key || null, 'data-key': key && showKey(A.keys?.keysOf(key)[0]) });
     const pull = (ic, label, part) => { const b = iconBtn(ic, label, () => this.place(prefs.magnet ? 'insert' : 'over', part), { class: 'w2' }); b.addEventListener('pointerdown', (e) => this.#carry(e, part)); return b; };
-    this.bar.append(h('div', { class: 'mon-l' }, this.time, this.zoomB), h('div', { class: 'mon-c' }, c('markIn', 'インをマーク', () => this.mark('in'), '', 'I'), c('markOut', 'アウトをマーク', () => this.mark('out'), '', 'O'), c('goIn', 'インへ移動', () => this.goMark('in'), 'w3'), c('prevF', '1コマ戻る', () => this.step(-1), 'w1'), this.play, c('nextF', '1コマ進む', () => this.step(1), 'w1'), c('goOut', 'アウトへ移動', () => this.goMark('out'), 'w3'), c('insert', '差しこむ（後ろをずらす）', () => this.place('insert'), 'big', ','), c('overwrite', '上書きで置く', () => this.place('over'), 'big', '.'), pull('film', '映像だけ使う（ドラッグもできます）', 'v'), pull('volume', '音だけ使う（ドラッグもできます）', 'a')), h('div', { class: 'mon-r' }, this.total));
+    this.bar.append(h('div', { class: 'mon-l' }, this.time, this.zoomB), h('div', { class: 'mon-c' }, c('markIn', 'インをマーク', () => this.mark('in'), '', 'in'), c('markOut', 'アウトをマーク', () => this.mark('out'), '', 'out'), c('goIn', 'インへ移動', () => this.goMark('in'), 'w3'), c('prevF', '1コマ戻る', () => this.step(-1), 'w1'), this.play, c('nextF', '1コマ進む', () => this.step(1), 'w1'), c('goOut', 'アウトへ移動', () => this.goMark('out'), 'w3'), c('insert', '差しこむ（後ろをずらす）', () => this.place('insert'), 'big', 'insert'), c('overwrite', '上書きで置く', () => this.place('over'), 'big', 'overwrite'), pull('film', '映像だけ使う（ドラッグもできます）', 'v'), pull('volume', '音だけ使う（ドラッグもできます）', 'a')), h('div', { class: 'mon-r' }, this.total));
     this.view.addEventListener('pointerdown', (e) => { A.setFocus('source'); if (this.seq && e.button === 0 && A.tool !== 'h') this.#carry(e, null); });
     this.view.addEventListener('dblclick', () => this.toggle());
     this.scrub.addEventListener('pointerdown', () => A.setFocus('source'), true);

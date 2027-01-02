@@ -6,6 +6,8 @@ import { colorOf, KIND_NAME } from './app.js';
 import { icon } from './icons.js';
 import { isVisual, lengthOf, seqOf, srcAt, TRACK_H, typeOf } from './model.js';
 import * as O from './ops.js';
+import { quickPic } from './quick.js';
+import { innerFrame } from './scene.js';
 import { prefs } from './store.js';
 import { exact } from './time.js';
 import { transOf } from './trans.js';
@@ -252,8 +254,9 @@ export class Timeline {
     c.beginPath(); c.roundRect(x0 + 0.5, y, Math.max(0.5, w - 1), H, rad); c.clip();
     c.fillStyle = gone ? '#7a2f2b' : sel ? shade(base, 0.24) : shade(base, -0.12);
     c.fillRect(vx0, y, vx1 - vx0, H);
-    const { slim } = this, bar = !slim && H >= 34 && k.kind !== 'cap' ? 16 : 0, top = y + bar, body = H - bar, pic = (bar || (slim && H >= 26)) && w > 6 && (k.kind === 'video' || k.kind === 'image') && m && prefs.thumbs !== 'none';
+    const { slim } = this, bar = !slim && H >= 34 && k.kind !== 'cap' ? 16 : 0, top = y + bar, body = H - bar, pic = (bar || (slim && H >= 26)) && w > 6 && (((k.kind === 'video' || k.kind === 'image') && m) || (k.kind === 'seq' && !gone)) && prefs.thumbs !== 'none';
     if (k.kind === 'audio') this._wave(c, r, k, vx0, vx1, top, body, base, sel);
+    else if (pic && k.kind === 'seq') this._nested(c, k, x0, x1, top, body);
     else if (pic) this._thumbs(c, k, m, x0, x1, top, body);
     else if ((bar || slim) && k.kind === 'color') { const g = c.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, k.color); g.addColorStop(1, k.color2 || k.color); c.fillStyle = g; c.fillRect(vx0, top, vx1 - vx0, body); }
     if (bar) { c.fillStyle = sel ? 'rgba(0,0,0,.12)' : 'rgba(0,0,0,.28)'; c.fillRect(vx0, y, vx1 - vx0, bar); }
@@ -291,6 +294,13 @@ export class Timeline {
     const put = (x, t) => { const pic = m.kind === 'image' ? m.thumbs[0]?.canvas : m.thumbFor(t, (w / this.z / fps) * Math.max(0.1, k.speed || 1)); if (pic) c.drawImage(pic, x, y, w, H); };
     if (prefs.thumbs === 'head' || m.kind === 'image') { const n = m.kind === 'image' ? Math.ceil((x1 - x0) / w) : 1; for (let i = Math.max(0, Math.floor(-x0 / w)); i < n && x0 + i * w < W; i++) put(x0 + i * w, k.in); if (m.kind !== 'image' && x1 - x0 > w * 2) put(x1 - w, srcAt(k, (k.n - 1) / fps)); return; }
     for (let i = Math.max(0, Math.floor(-x0 / w)); x0 + i * w < Math.min(x1, W); i++) put(x0 + i * w, srcAt(k, clamp((i * w + w / 2) / this.z, 0, k.n - 1) / fps));
+  }
+
+  /** 1つにまとめたクリップは、中の映像を組み合わせた絵を並べる */
+  _nested(c, k, x0, x1, y, H) {
+    const { A, s } = this, q = seqOf(A.p, k.seq), w = Math.max(12, (H * q.w) / q.h), W = this._W, put = (x, f) => quickPic(A, c, q, innerFrame(k, s, clamp(Math.round(f), k.f, O.endOf(k) - 1), q), x, y, w, H);
+    if (prefs.thumbs === 'head') { put(x0, k.f); if (x1 - x0 > w * 2) put(x1 - w, O.endOf(k) - 1); return; }
+    for (let i = Math.max(0, Math.floor(-x0 / w)); x0 + i * w < Math.min(x1, W); i++) put(x0 + i * w, k.f + (i * w + w / 2) / this.z);
   }
 
   _wave(c, r, k, x0, x1, y, H, base, sel) {
