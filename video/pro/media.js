@@ -106,9 +106,11 @@ export async function* supply(m, side, stamps, { pool = 3, hold = 24e6 } = {}) {
   const all = (function* () { yield first.value; if (!second.done) yield second.value; yield* { [Symbol.iterator]: () => it }; })();
   if (!back) { yield* m.frames(side, pool).canvasesAtTimestamps(all); return; }
   const k = Math.min(1, side / Math.max(m.w, m.h)), n = clamp(Math.floor(hold / (m.w * m.h * k * k)), 4, 40), sink = m.frames(side, n * 2 + 4);
+  let size = Math.min(n, 12); // 最初は少しだけ読んで、早く渡し始める
   const load = async () => {
-    const want = [];
-    while (want.length < n) { const q = all.next(); if (q.done) break; want.push(q.value); }
+    const want = [], k2 = size;
+    size = Math.min(n, size * 2);
+    while (want.length < k2) { const q = all.next(); if (q.done) break; want.push(q.value); }
     const got = [];
     for await (const f of sink.canvasesAtTimestamps([...want].reverse())) got.push(f);
     return got.reverse();

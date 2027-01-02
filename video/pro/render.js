@@ -58,8 +58,10 @@ export class Renderer {
   rest = null; // この id の部品は、出てくる動きの途中でも完成した形で描く（止めて調整しているとき用）
   stale = false; // まだ用意できていない素材があった
 
-  constructor(canvas) {
-    this.#g = new Gpu(canvas);
+  /** clear を true にすると、透明なところを透明なまま書き出せる */
+  constructor(canvas, { clear = false } = {}) {
+    this.#g = new Gpu(canvas, clear);
+    this.clear = clear;
     this.#grade = new Grader(this.#g);
     this.#g.onrestore = () => { this.#tex.clear(); this.#paths.clear(); this.#grade.reset(); this.onrestore?.(); };
   }
@@ -83,6 +85,7 @@ export class Renderer {
     this.stale = false;
     const x = { p, image, high, top: s, only }, t = this.#frame(x, s, f, W, H, '');
     this.#captions(x, s, f, t);
+    if (this.clear) { g.draw('flip', 'void main(){ o = texture(tex, vec2(uv.x, 1.-uv.y)); }', { tex: t }, null); g.free(t); this.#sweep(); return true; }
     const b = [1, 3, 5].map((i) => parseInt((s.bg || '#000000').slice(i, i + 2), 16) / 255), flat = g.target(W, H);
     g.draw('flat', 'uniform vec3 bg; uniform bool show; void main(){ vec4 c = texture(tex,uv); vec2 q = floor(gl_FragCoord.xy/12.); vec3 b = show ? vec3(mod(q.x+q.y,2.) < .5 ? .36 : .26) : bg; o = vec4(c.rgb+b*(1.-c.a), 1.); }', { tex: t, bg: b, show: alpha }, flat);
     g.free(t);
@@ -129,7 +132,9 @@ export class Renderer {
     const k = acc.w / s.w, l = this.#layer(x, s, raw, c, f, k, path);
     if (!l) return acc;
     const done = this.#effects(x, s, raw, c, f, l, m);
-    const box = { w: done.bw, h: done.bh }, blend = alone ? 'normal' : c.blend || 'normal', mode = MODES.indexOf(blend);
+    const box = { w: done.bw, h: done.bh };
+    if (c.back === 'blur' && ['video', 'image', 'seq'].includes(raw.kind)) this.#backdrop(x, s, done, box, c.rot, op, acc);
+    const blend = alone ? 'normal' : c.blend || 'normal', mode = MODES.indexOf(blend);
     const plain = mode <= 0 && !(c.mb > 0 && this.#moves(raw, f)), dst = plain ? acc : g.clear(g.target(acc.w, acc.h));
     const put = (cc, mm, alpha, how) => this.#place(x, s, done, matrixOf(s, cc, box, mm), cc, mm, alpha, dst, how, k);
     if (c.mb > 0 && this.#moves(raw, f)) { const n = 16; for (let i = 0; i < n; i++) { const t = f + ((i + 0.5) / n - 0.5) * (c.mb / 360); put(stateAt(raw, t), wholeMotion(c, t - raw.f, raw.n, s.fps, rest), (op * (m?.a ?? 1)) / n, 'add'); } } else put(c, m, op * (m?.a ?? 1), plain ? 'over' : null);
@@ -140,6 +145,14 @@ export class Renderer {
     g.draw('blend', BLEND, { tex: acc, top: dst, mode, seed: f }, out);
     g.free(acc, dst);
     return out;
+  }
+  /** 画面のあいたところを、同じ絵をぼかしたものでうめる */
+  #backdrop(x, s, l, box, rot, op, acc) {
+    const g = this.#g, z = Math.min(1, 220 / Math.max(acc.w, acc.h)), d = g.clear(g.target(Math.max(2, Math.round(acc.w * z)), Math.max(2, Math.round(acc.h * z)))), turn = Math.round(rot / 90) * 90, [w, h] = turn % 180 ? [box.h, box.w] : [box.w, box.h], k = Math.max(s.w / w, s.h / h) * 104;
+    this.#place(x, s, l, matrixOf(s, { x: 0, y: 0, ax: 0, ay: 0, rot: turn, sx: k, sy: k, uni: true }, box), {}, null, 1, d, 'over', d.w / s.w);
+    const b = blur(g, d, Math.min(d.w, d.h) * 0.055);
+    g.draw('backdrop', 'uniform float op; void main(){ vec4 c = texture(tex,uv); o = vec4(c.rgb*.66, c.a)*op; }', { tex: b, op }, acc, { blend: 'over' });
+    g.free(d, b);
   }
   #moves(c, f) { return ['x', 'y', 'sx', 'sy', 'rot'].some((p) => c.k[p]?.length > 1) || (c.ai && f - c.f < c.ai.n) || (c.ao && c.f + c.n - f <= c.ao.n) || !!c.al; }
 

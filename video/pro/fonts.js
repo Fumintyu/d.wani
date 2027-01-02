@@ -68,6 +68,9 @@ export function loadFont(t) {
   return job;
 }
 
+/** 作品で使っている文字の書体が、全部そろうまで待つ */
+export const whenFontsReady = (p) => Promise.all(p.seqs.flatMap((s) => s.tracks.flatMap((t) => (t.type === 'c' ? [loadFont({ ...t.st, s: t.clips.map((c) => c.s).join('') })] : t.clips.filter((c) => c.kind === 'text').map((c) => loadFont(c.t))))));
+
 /** 書体ファイル（ttf・otf・woff）を使えるようにする */
 export async function addFontFile(id, name, blob) {
   const key = 'file:' + id;

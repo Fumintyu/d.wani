@@ -40,6 +40,7 @@ export function upgrade(old, info = () => null) {
   };
 
   // ---- メインの列 ----
+  const loud = clips.map((c) => c.kind === 'video' && info(c.media)?.hasAudio !== false);
   const len = clips.map((c) => n((c.out - c.in) / (c.speed || 1)));
   const lap = clips.map((c, i) => (i < clips.length - 1 && c.trans && c.trans.type && c.trans.type !== 'none' ? Math.min(Math.round(c.trans.dur * F), len[i] >> 1, len[i + 1] >> 1) : 0));
   let f = 0;
@@ -59,10 +60,12 @@ export function upgrade(old, info = () => null) {
     }
     if (before && TRANS[clips[i - 1].trans.type]) v.ti = { type: TRANS[clips[i - 1].trans.type], n: before, al: 0.5, p: {} };
     s.tracks[0].clips.push(v);
-    if (!still && size?.hasAudio !== false) {
+    if (loud[i]) {
       v.link = uid();
-      const a = newClip('audio', { media: c.media, name: v.name, f: start, n: m, link: v.link, in: v.in, speed: sp, pitch: c.pitch !== false, vol: dB(c.mute ? 0 : c.vol ?? 1), off: !!c.mute, fi: at(c.fadeIn || 0), fo: at(c.fadeOut || 0) });
-      if (v.ti) a.ti = { type: 'power', n: before, al: 0.5 };
+      // 隣に音があれば、切れ目で入れかわるように。なければ、重なっていた分まで鳴らして消えていくように
+      const join = before && loud[i - 1], a0 = before && !join ? head : 0, z0 = lap[i] && !loud[i + 1] ? tail : 0;
+      const a = newClip('audio', { media: c.media, name: v.name, f: start - a0, n: m + a0 + z0, link: v.link, in: v.in - (a0 / F) * sp, speed: sp, pitch: c.pitch !== false, vol: dB(c.mute ? 0 : c.vol ?? 1), off: !!c.mute, fi: Math.max(at(c.fadeIn || 0), a0 && before), fo: Math.max(at(c.fadeOut || 0), z0 && lap[i]) });
+      if (join) a.ti = { type: 'power', n: before, al: 0.5 };
       s.tracks[1].clips.push(a);
     }
   });
@@ -82,11 +85,11 @@ export function upgrade(old, info = () => null) {
         const size = Math.round(14 + 78 * (o.amount ?? 0.5)), type = o.style === 'blur' ? { type: 'blur', p: { r: size } } : o.style === 'fill' ? { type: 'tint', p: { c1: o.color || '#000000', c2: o.color || '#000000', amt: 100 } } : { type: 'mosaic', p: { size } };
         c = newClip('adjust', { f: f0, n: m, name: 'モザイク', op: pos.op, fx: [{ id: uid(), on: true, type: type.type, p: { ...fxDefaults(type.type), ...type.p } }], masks: [{ id: uid(), name: 'マスク 1', shape: o.shape === 'circle' ? 'ellipse' : 'rect', x: o.x ?? 0.5, y: o.y ?? 0.5, w: o.w ?? 0.3, h: o.h ?? 0.3, rot: o.rot || 0, r: 0, f: 2, ex: 0, op: 100, inv: false, mode: 'add' }] });
       } else {
-        const size = info(o.media), still = o.kind === 'image', round = o.shape === 'circle' ? 100 : o.shape === 'round' ? 24 : 0;
+        const size = info(o.media), still = o.kind === 'image', round = o.shape === 'round' ? 24 : 0;
         c = newClip(still ? 'image' : 'video', { ...pos, media: o.media, name: o.name || '', sx: (o.scale ?? 0.4) * 100, fx: grade(o), ...(still ? {} : { in: o.in || 0, speed: sp }), flipH: !!o.flipH });
         if (round) c.fx.push({ id: uid(), type: 'round', on: true, p: { r: round } });
-        if (o.shape === 'circle' && size) { const d = (1 - Math.min(size.w, size.h) / Math.max(size.w, size.h)) * 50; c.crop = { ...c.crop, ...(size.w > size.h ? { l: d, r: d } : { t: d, b: d }) }; }
-        if (o.edgeW) c.fx.push({ id: uid(), type: 'outline', on: true, p: { ...fxDefaults('outline'), c: o.edge || '#ffffff', w: Math.round(((o.edgeW * 5.4) / (c.sx / 100)) * 10) / 10 } });
+        if (o.shape === 'circle') { const k = size ? Math.min(size.w, size.h) : 1; c.masks.push({ id: uid(), name: 'マスク 1', shape: 'ellipse', x: 0.5, y: 0.5, w: size ? k / size.w : 1, h: size ? k / size.h : 1, rot: 0, r: 0, f: 0, ex: 0, op: 100, inv: false, mode: 'add' }); }
+        if (o.edgeW) c.fx.push({ id: uid(), type: 'outline', on: true, p: { ...fxDefaults('outline'), c: o.edge || '#ffffff', w: Math.round(((o.edgeW * 10.8) / (c.sx / 100)) * 10) / 10 } });
         if (!still && size?.hasAudio && (o.vol ?? 1) > 0 && !o.mute) { c.link = uid(); late.push(newClip('audio', { media: o.media, name: c.name, f: f0, n: m, in: c.in, speed: sp, link: c.link, vol: dB(o.vol ?? 1) })); }
       }
       mapAnim(c, o);

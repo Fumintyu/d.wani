@@ -46,9 +46,9 @@ export class Gpu {
   #tick = 0;
   #pbo = [];
 
-  constructor(canvas = document.createElement('canvas')) {
+  constructor(canvas = document.createElement('canvas'), alpha = false) {
     this.canvas = canvas;
-    const gl = (this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'high-performance' }));
+    const gl = (this.gl = canvas.getContext('webgl2', { alpha, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'high-performance' }));
     if (!gl) throw new Error('no-webgl2');
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.#init(); this.onrestore?.(); });
