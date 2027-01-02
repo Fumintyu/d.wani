@@ -60,6 +60,8 @@ export function openDialog(content, { title, className = '', onclose, locked = f
   d.locked = locked;
   document.body.append(d);
   d.showModal();
+  // 閉じるボタンが最初に光らないよう、決まった行き先がなければ小窓そのものに移る
+  if (document.activeElement?.closest('.dialog-x, .dialog-head')) { d.tabIndex = -1; d.focus({ preventScroll: true }); }
   return d;
 }
 export const heading = (title, d) => h('header', { class: 'dialog-head' }, h('h2', null, title), iconBtn('close', '閉じる', () => d().close()));

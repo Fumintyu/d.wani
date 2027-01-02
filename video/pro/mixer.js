@@ -144,13 +144,13 @@ export class MixerPanel {
   }
 }
 
-/** 選んでいる音声の大きさを、聞こえ方でそろえる */
+/** 選んでいる音声の大きさを、聞こえ方（goal LUFS）でそろえる。goal が null なら、いちばん大きい所を peak dB に合わせる */
 export async function normalize(A, { goal = -16, ids = null, peak = -1 } = {}) {
   const list = (ids ? ids.map((id) => O.find(A.s, id)?.c) : A.store.clips.flatMap((c) => (c.kind === 'audio' ? [c] : O.withLinked(A.s, [c.id]).map((id) => O.find(A.s, id).c)))).filter((c, i, l) => c?.kind === 'audio' && l.indexOf(c) === i);
   if (!list.length) { toast('大きさをそろえたい音声を選んでください。'); return; }
   const stop = loading('音の大きさを測っています…'), got = [];
   try {
-    for (const [i, c] of list.entries()) { stop.text(`音の大きさを測っています… ${i + 1}/${list.length}`); const r = await measureClip({ p: A.p, s: A.s, media: A.store.media, c }); if (r.lufs > -70) got.push([c.id, Math.min(goal - r.lufs, peak - r.peak)]); }
+    for (const [i, c] of list.entries()) { stop.text(`音の大きさを測っています… ${i + 1}/${list.length}`); const r = await measureClip({ p: A.p, s: A.s, media: A.store.media, c }); if (r.lufs > -70) got.push([c.id, goal === null ? peak - r.peak : Math.min(goal - r.lufs, peak - r.peak)]); }
   } catch (e) { console.warn(e); toast('音の大きさを測れませんでした。', { bad: true }); return; } finally { stop(); }
   if (!got.length) { toast('音が入っていません。'); return; }
   A.edit('音の大きさをそろえる', (q) => { for (const [id, up] of got) { const c = O.find(q, id)?.c; if (!c) continue; const was = c.vol, v = Math.round(clamp(up, -60, 12) * 10) / 10; c.vol = v; if (c.k.vol) for (const k of c.k.vol) k.v = clamp(k.v + v - was, -60, 12); } });

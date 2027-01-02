@@ -45,6 +45,7 @@ export class Store extends Emitter {
     this.bg = new Background(() => !!this.busy?.(), (m) => this.emit('media', m));
     this.#save = debounce(() => this.save(), 900);
     whenFontsChange(() => { clearText(); this.emit('media', null); });
+    this.on('select', () => { const x = this.hist[this.at]; if (x && !this.#gesture) x.sel = [...this.sel]; });
   }
   get s() { return this.p ? seqOf(this.p) : null; }
   media = (id) => this.medias.get(id);
@@ -167,8 +168,10 @@ export class Store extends Emitter {
 
   #commit(label, { tag = null, settle = true } = {}) {
     if (settle && prefs.magnet && this.s) O.settle(this.s);
+    const now = this.hist[this.at], was = now.sel;
     this.#prune();
-    const now = this.hist[this.at], snap = freeze(this.p, now.snap);
+    now.sel = was; // 元に戻したとき、変える前に選んでいたものを選び直すため
+    const snap = freeze(this.p, now.snap);
     if (equal(snap, now.snap)) { this.emit('change', {}); return; }
     const sel = [...this.sel];
     if (tag && this.#hold === tag && now.tag === tag) Object.assign(now, { snap, sel, label });

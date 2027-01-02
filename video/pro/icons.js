@@ -1,6 +1,9 @@
 // 画面で使うアイコンとロゴ（すべて手書きのSVG）
 
 const P = {
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+  mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="M4 7l8 6 8-6"/>',
+  screen: '<rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>',
   anim: '<path d="M3.5 17.5c4 0 4.5-11 8.5-11s4.5 11 8.5 11"/><circle cx="12" cy="6.5" r="2" fill="currentColor"/>',
   blend: '<circle cx="9.5" cy="12" r="6"/><circle cx="14.5" cy="12" r="6" fill="currentColor" fill-opacity=".3"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
