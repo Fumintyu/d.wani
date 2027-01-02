@@ -17,7 +17,9 @@ const sizeCur = (deg) => ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'
 
 export class Program extends Monitor {
   /** 画面の上で直しているもの。null（ふつう） / { crop } / { mask, fx } / { draw: マスクを描く } / { fx: 点を動かすエフェクト } */
-  mode = null; typing = null; #drag = null; #lines = []; #hover = null;
+  mode = null; typing = null; #drag = null; #lines = []; #hover = null; #fingers = new Map(); #pinch = null;
+  /** 指で使う画面では、つまみを大きくして、つかめる範囲をさらに広げる */
+  touch = matchMedia('(pointer: coarse)').matches;
 
   constructor(A) {
     super(A, 'program', A.player);
@@ -39,7 +41,7 @@ export class Program extends Monitor {
     player.on('time', () => { if (!player.playing) this.paint(); });
     player.on('state', () => { if (player.playing && this.typing) this.stopTyping(); this.paint(); });
     A.on('tool', (t) => { this.view.dataset.tool = t; if (this.mode?.draw && t !== 'p') this.setMode(null); });
-    A.on('typing', (id) => this.startTyping(id));
+    A.on('typing', (id) => { if (!A.phone) this.startTyping(id); });
     this.view.addEventListener('pointerdown', (e) => this.#down(e));
     this.view.addEventListener('pointermove', (e) => this.#move(e));
     for (const t of ['pointerup', 'pointercancel']) this.view.addEventListener(t, (e) => this.#up(e));
@@ -119,6 +121,15 @@ export class Program extends Monitor {
     const q = g.st.crop, a = [q.l / 100, q.t / 100, 1 - q.r / 100, 1 - q.b / 100], c = [[a[0], a[1]], [a[2], a[1]], [a[2], a[3]], [a[0], a[3]]], deg = this.#ang(g), pt = (u, v) => P(g.p(u, v)).split(',').map(Number), n = ['nw', 'ne', 'se', 'sw'], mid = [['n', 0, 1], ['e', 1, 2], ['s', 2, 3], ['w', 3, 0]];
     out.push(`<polygon class="box main" points="${c.map(([u, v]) => P(g.p(u, v))).join(' ')}"/>`);
     const ps = c.map(([u, v]) => pt(u, v)), small = Math.min(Math.hypot(ps[1][0] - ps[0][0], ps[1][1] - ps[0][1]), Math.hypot(ps[3][0] - ps[0][0], ps[3][1] - ps[0][1])) < 46;
+    if (this.touch) {
+      const low = ps[2][1] + ps[3][1] > ps[0][1] + ps[1][1] ? [2, 3] : [0, 1], bx = (ps[low[0]][0] + ps[low[1]][0]) / 2, by = (ps[low[0]][1] + ps[low[1]][1]) / 2, cx = (ps[0][0] + ps[2][0]) / 2, cy = (ps[0][1] + ps[2][1]) / 2, L = Math.hypot(bx - cx, by - cy) || 1, H = this.A.s.h * this.k, far = by + 34 > H + 20 ? -34 : 34, rx = bx + ((bx - cx) / L) * far, ry = by + ((by - cy) / L) * far;
+      if (g.c.kind !== 'text' && !small) for (const [id, i, j] of mid) { const x = (ps[i][0] + ps[j][0]) / 2, y = (ps[i][1] + ps[j][1]) / 2, up = id === 'n' || id === 's'; out.push(`<g data-h="${id}"><circle class="void" cx="${x}" cy="${y}" r="17"/><rect class="hd" x="${x - (up ? 10 : 3)}" y="${y - (up ? 3 : 10)}" width="${up ? 20 : 6}" height="${up ? 6 : 20}" rx="3" transform="rotate(${deg} ${x} ${y})"/></g>`); }
+      // 小さい枠では、見えないつかみ所を外へずらす
+      const off = clamp(22 - Math.min(Math.hypot(ps[1][0] - ps[0][0], ps[1][1] - ps[0][1]), Math.hypot(ps[3][0] - ps[0][0], ps[3][1] - ps[0][1])) / 4, 0, 14);
+      ps.forEach(([x, y], i) => out.push(`<g data-h="${n[i]}"><circle class="void" cx="${x + Math.sign(x - cx) * off * 0.7}" cy="${y + Math.sign(y - cy) * off * 0.7}" r="22"/><circle class="hd" cx="${x}" cy="${y}" r="8"/></g>`));
+      out.push(`<g data-h="rot"><circle class="void" cx="${rx}" cy="${ry}" r="23"/><circle class="hd" cx="${rx}" cy="${ry}" r="12"/><path class="turn" d="M${rx - 5} ${ry + 2.5}a5.6 5.6 0 1 1 3 2.6M${rx - 5.6} ${ry - 1.5}v4.4h4.4"/></g>`);
+      return;
+    }
     ps.forEach(([x, y], i) => out.push(`<circle class="rot" data-h="rot" cx="${x}" cy="${y}" r="17" style="cursor:${rotCur(deg + i * 90).replace(/"/g, "'")}"/>`));
     if (g.c.kind !== 'text' && !small) for (const [id, i, j] of mid) { const x = (ps[i][0] + ps[j][0]) / 2, y = (ps[i][1] + ps[j][1]) / 2; out.push(`<rect class="hd" data-h="${id}" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" rx="2" transform="rotate(${deg} ${x} ${y})" style="cursor:${sizeCur(deg + (id === 'n' || id === 's' ? 90 : 0))}"/>`); }
     ps.forEach(([x, y], i) => out.push(`<circle class="hd" data-h="${n[i]}" cx="${x}" cy="${y}" r="5.5" style="cursor:${sizeCur(deg + (i % 2 ? 135 : 45))}"/>`));
@@ -130,6 +141,7 @@ export class Program extends Monitor {
     out.push(`<path class="shade" fill-rule="evenodd" d="M${full.map(([u, v]) => P(g.p(u, v))).join('L')}ZM${ps.map((p) => p.join(',')).join('L')}Z"/><polygon class="cropbox" points="${ps.map((p) => p.join(',')).join(' ')}"/>`);
     for (const t of [1 / 3, 2 / 3]) { const L = (i, j, u) => [ps[i][0] + (ps[j][0] - ps[i][0]) * u, ps[i][1] + (ps[j][1] - ps[i][1]) * u].join(','); out.push(`<path class="g" d="M${L(0, 1, t)}L${L(3, 2, t)}M${L(0, 3, t)}L${L(1, 2, t)}"/>`); }
     ['ct', 'cr', 'cb', 'cl'].forEach((id, i) => { const A2 = ps[i], B = ps[(i + 1) % 4]; out.push(`<path class="crop-e" data-h="${id}" d="M${A2.join(',')}L${B.join(',')}" style="cursor:${sizeCur(deg + (i % 2 ? 0 : 90))}"/>`); });
+    if (this.touch) { ['ctl', 'ctr', 'cbr', 'cbl'].forEach((id, i) => { const [x, y] = ps[i], a = ps[(i + 1) % 4], b = ps[(i + 3) % 4], arm = (q) => { const l = Math.hypot(q[0] - x, q[1] - y) || 1, r = Math.min(20, l / 2); return `${x + ((q[0] - x) / l) * r},${y + ((q[1] - y) / l) * r}`; }; out.push(`<g data-h="${id}"><circle class="void" cx="${x}" cy="${y}" r="24"/><path class="crop-a" d="M${arm(a)}L${x},${y}L${arm(b)}"/></g>`); }); return; }
     ['ctl', 'ctr', 'cbr', 'cbl'].forEach((id, i) => out.push(`<rect class="crop-c" data-h="${id}" x="${ps[i][0] - 6}" y="${ps[i][1] - 6}" width="12" height="12" transform="rotate(${deg} ${ps[i][0]} ${ps[i][1]})" style="cursor:${sizeCur(deg + (i % 2 ? 135 : 45))}"/>`));
   }
   #paintMask(out, g, P) {
@@ -143,18 +155,18 @@ export class Program extends Monitor {
       (cur.pts || []).forEach((p, i) => {
         const [x, y] = P(g.p(p.x, p.y)).split(',');
         for (const [a, b, id] of [[p.ix, p.iy, 'mi'], [p.ox, p.oy, 'mo']]) if (a || b) { const [hx, hy] = P(g.p(p.x + a, p.y + b)).split(','); out.push(`<path class="tan" d="M${x},${y}L${hx},${hy}"/><circle class="hd mini" data-h="${id}" data-i="${i}" cx="${hx}" cy="${hy}" r="3.5"/>`); }
-        out.push(`<rect class="hd" data-h="mp" data-i="${i}" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9"/>`);
+        out.push(this.touch ? `<g data-h="mp" data-i="${i}"><circle class="void" cx="${x}" cy="${y}" r="20"/><circle class="hd" cx="${x}" cy="${y}" r="7"/></g>` : `<rect class="hd" data-h="mp" data-i="${i}" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9"/>`);
       });
       return;
     }
     const deg = this.#ang(g) + (cur.rot || 0);
-    [['mnw', -1, -1, 45], ['mne', 1, -1, 135], ['mse', 1, 1, 45], ['msw', -1, 1, 135], ['mn', 0, -1, 90], ['me', 1, 0, 0], ['ms', 0, 1, 90], ['mw', -1, 0, 0]].forEach(([id, x, y, a]) => { const q = P(g.p(...this.#maskUV(g, cur, x, y))).split(','); out.push(`<rect class="hd" data-h="${id}" x="${q[0] - 4.5}" y="${q[1] - 4.5}" width="9" height="9" rx="2" style="cursor:${sizeCur(deg + a)}"/>`); });
-    const top = P(g.p(...this.#maskUV(g, cur, 0, -1))).split(',').map(Number), mid = P(g.p(cur.x, cur.y)).split(',').map(Number), d = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1, r = [top[0] + ((top[0] - mid[0]) / d) * 26, top[1] + ((top[1] - mid[1]) / d) * 26];
-    out.push(`<path class="tan" d="M${top}L${r}"/><circle class="hd" data-h="mrot" cx="${r[0]}" cy="${r[1]}" r="5.5" style="cursor:${rotCur(deg + 45).replace(/"/g, "'")}"/>`);
+    [['mnw', -1, -1, 45], ['mne', 1, -1, 135], ['mse', 1, 1, 45], ['msw', -1, 1, 135], ['mn', 0, -1, 90], ['me', 1, 0, 0], ['ms', 0, 1, 90], ['mw', -1, 0, 0]].forEach(([id, x, y, a]) => { const q = P(g.p(...this.#maskUV(g, cur, x, y))).split(','); out.push(this.touch ? `<g data-h="${id}"><circle class="void" cx="${q[0]}" cy="${q[1]}" r="20"/><circle class="hd" cx="${q[0]}" cy="${q[1]}" r="6.5"/></g>` : `<rect class="hd" data-h="${id}" x="${q[0] - 4.5}" y="${q[1] - 4.5}" width="9" height="9" rx="2" style="cursor:${sizeCur(deg + a)}"/>`); });
+    const top = P(g.p(...this.#maskUV(g, cur, 0, -1))).split(',').map(Number), mid = P(g.p(cur.x, cur.y)).split(',').map(Number), d = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1, r = [top[0] + ((top[0] - mid[0]) / d) * (this.touch ? 38 : 26), top[1] + ((top[1] - mid[1]) / d) * (this.touch ? 38 : 26)];
+    out.push(`<path class="tan" d="M${top}L${r}"/>${this.touch ? `<circle class="void" data-h="mrot" cx="${r[0]}" cy="${r[1]}" r="21"/>` : ''}<circle class="hd" data-h="mrot" cx="${r[0]}" cy="${r[1]}" r="${this.touch ? 8 : 5.5}" style="cursor:${rotCur(deg + 45).replace(/"/g, "'")}"/>`);
   }
   /** マスクの中の位置（-1〜1）を、クリップの割合の座標にする */
   #maskUV(g, q, x, y) { const a = ((q.rot || 0) * Math.PI) / 180, px = (x * q.w * g.box.w) / 2, py = (y * q.h * g.box.h) / 2; return [q.x + (px * Math.cos(a) - py * Math.sin(a)) / g.box.w, q.y + (px * Math.sin(a) + py * Math.cos(a)) / g.box.h]; }
-  #paintPts(out, g, P, m) { const e = g.st.fx?.find((x) => x.id === m.fx), def = e && fxOf(e.type); for (const q of def?.p || []) { if (q.type !== 'pt') continue; const v = e.p[q.k] ?? q.def, [x, y] = P(g.p(v[0] / 100, v[1] / 100)).split(',').map(Number); out.push(`<g class="pt" data-h="pt" data-i="${q.k}"><circle cx="${x}" cy="${y}" r="11" class="void"/><circle cx="${x}" cy="${y}" r="7"/><path d="M${x - 11} ${y}h22M${x} ${y - 11}v22"/><text x="${x + 13}" y="${y - 8}">${q.name}</text></g>`); } }
+  #paintPts(out, g, P, m) { const e = g.st.fx?.find((x) => x.id === m.fx), def = e && fxOf(e.type); for (const q of def?.p || []) { if (q.type !== 'pt') continue; const v = e.p[q.k] ?? q.def, [x, y] = P(g.p(v[0] / 100, v[1] / 100)).split(',').map(Number); out.push(`<g class="pt" data-h="pt" data-i="${q.k}"><circle cx="${x}" cy="${y}" r="${this.touch ? 24 : 11}" class="void"/><circle cx="${x}" cy="${y}" r="7"/><path d="M${x - 11} ${y}h22M${x} ${y - 11}v22"/><text x="${x + 13}" y="${y - 8}">${q.name}</text></g>`); } }
   /** 位置を動かしているときの通り道 */
   #paintPath(out, c, P) {
     if (!isAnimated(c, 'x') && !isAnimated(c, 'y')) return;
@@ -162,13 +174,19 @@ export class Program extends Monitor {
     for (let t = ts[0]; t < ts.at(-1); t += step) d.push(P(at(t)));
     d.push(P(at(ts.at(-1))));
     out.push(`<path class="way" d="M${d.join('L')}"/>`);
-    ts.forEach((t) => { const [x, y] = P(at(t)).split(','); out.push(`<rect class="key${t === this.A.local(c, this.A.player.shown) ? ' on' : ''}" data-h="way" data-i="${t}" x="${x - 4}" y="${y - 4}" width="8" height="8" transform="rotate(45 ${x} ${y})"/>`); });
+    const now = this.A.local(c, this.A.player.shown), [nx, ny] = P(at(now)).split(',').map(Number), big = this.touch;
+    for (const t of ts) {
+      const [x, y] = P(at(t)).split(',').map(Number), q = big ? 5.5 : 4, mark = `<rect class="key${t === now ? ' on' : ''}" x="${x - q}" y="${y - q}" width="${q * 2}" height="${q * 2}" transform="rotate(45 ${x} ${y})"/>`;
+      // いまの位置に重なっている印は、つかめないようにする（別の時刻の位置を、知らずに変えてしまうため）
+      out.push(Math.hypot(x - nx, y - ny) < (big ? 18 : 9) ? mark : `<g data-h="way" data-i="${t}"><circle class="void" cx="${x}" cy="${y}" r="${big ? 18 : 8}"/>${mark}</g>`);
+    }
   }
 
   // ---- つかむ ----
 
   #down(e) {
     const { A } = this, { store } = A;
+    if (e.pointerType === 'touch') { this.#fingers.set(e.pointerId, e); if (this.#pinch || (this.#fingers.size === 2 && this.#startPinch())) return; }
     if (e.button || !A.s || e.target === this.pen || this.#drag) return;
     if (A.tool === 'h') return;
     if (A.player.playing) { if (!e.target.dataset?.h) A.player.pause(); }
@@ -179,14 +197,59 @@ export class Program extends Monitor {
     if (A.tool === 't' && !what) { const hit = this.#hit(p); if (hit?.kind === 'text') { store.select(hit.id); this.startTyping(hit.id); return; } start({ step: (q) => { this.#box = [p, q]; }, end: () => this.#newText(p, this.#box?.[1]), click: () => this.#newText(p) }); return; }
     if (this.mode?.draw) { this.#drawPoint(e, p, el, start); return; }
     if (A.tool === 'p' && !what && !this.mode) { this.#drawShape(e, p, start); return; }
-    if (what) { const c = store.clips.find((x) => x === store.main && isVisual(x)) || store.clips.find((x) => isVisual(x) && this.live(x)); const g = c && this.geo(c); if (g && this.#grab(what, el, g, p, e, start)) return; }
+    if (what) { const c = store.clips.find((x) => x === store.main && isVisual(x)) || store.clips.find((x) => isVisual(x) && this.live(x)); const g = c && this.geo(c); if (g && !(e.pointerType === 'touch' && !this.mode && /^[nsew]{1,2}$/.test(what) && this.#core(g, p)) && this.#grab(what, el, g, p, e, start)) return; }
     const c = this.#hit(p), cur = store.clips.find((x) => isVisual(x) && this.live(x) && this.geo(x) && this.#inside(x, p));
     if (this.mode?.mask || this.mode?.crop) { if (!c) this.setMode(null); return; }
     // 選んでいるものの上なら、それを動かす（手前に別のものがあっても）
     if (cur && !e.shiftKey && (!c || c === cur || cur.kind !== 'video')) { start({ click: () => { if (c && c !== cur) store.select(c.id); }, ...this.#mover(p) }); return; }
     if (!c) { start({ click: () => store.select([]), step: () => {} }); return; }
-    if (e.shiftKey) store.select(c.id, { toggle: true }); else if (!A.sel.has(c.id)) store.select(c.id);
+    // 指では、時間を送るつもりで映像を動かしてしまわないよう、まず選ぶだけにする（文字や図形はすぐ動かせる）
+    if (this.touch && e.pointerType === 'touch' && !A.sel.has(c.id) && !['text', 'shape'].includes(c.kind)) { start({ click: () => store.select(c.id, { toggle: !!A.multi }), step: () => {} }); return; }
+    if (e.shiftKey || A.multi) store.select(c.id, { toggle: true }); else if (!A.sel.has(c.id)) store.select(c.id);
     start(this.#mover(p));
+  }
+
+  /** 枠の内側か。枠が小さくて角のつまみが重なっていても、まん中を押したら「動かす」にする */
+  #core(g, [x, y]) {
+    const q = g.st.crop, [u, v] = g.uv(x, y), len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]) * this.k, W = len(g.p(q.l / 100, 0.5), g.p(1 - q.r / 100, 0.5)), H = len(g.p(0.5, q.t / 100), g.p(0.5, 1 - q.b / 100)), w = len(g.p(0, 0.5), g.p(1, 0.5)), t = len(g.p(0.5, 0), g.p(0.5, 1));
+    return Math.min(u - q.l / 100, 1 - q.r / 100 - u) * w > Math.min(22, W * 0.25) && Math.min(v - q.t / 100, 1 - q.b / 100 - v) * t > Math.min(22, H * 0.25);
+  }
+  /** 2本の指で、選んでいるもの（なければ指の下のもの）を、動かす・拡大する・回す */
+  #startPinch() {
+    const { A } = this, { store, s } = A;
+    if (!s || this.typing || this.mode?.draw || this.mode?.crop) return false;
+    const [a, b] = [...this.#fingers.values()], mid = this.at({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 });
+    this.#drag?.stop?.(); this.#drag = null; this.#lines = [];
+    if (A.player.playing) A.player.pause();
+    let c = store.clips.find((x) => isVisual(x) && x.kind !== 'adjust' && this.live(x));
+    if (!c) { c = this.#hit(mid); if (!c) return false; store.select(c.id); }
+    const g = this.geo(c), mask = this.mode?.mask ? this.#masks(g?.st || c).find((x) => x.id === this.mode.mask && x.shape !== 'path') : null;
+    if (!g) return false;
+    this.#pinch = { g, mask, path: mask && this.#maskPath(), mid, d: Math.max(24, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), a: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX), turn: 0, was: 0, on: false, w: null };
+    return true;
+  }
+  #doPinch() {
+    const P = this.#pinch, { A } = this, { s, store } = A, [a, b] = [...this.#fingers.values()];
+    if (!b || P.w === undefined) return;
+    const mid = this.at({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }), { c, st } = P.g, round = (v, q) => Math.round(v * q) / q;
+    let k = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / P.d, d = ((Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) - P.a) * 180) / Math.PI;
+    while (d - P.was > 180) d -= 360; while (d - P.was < -180) d += 360;
+    P.was = d;
+    // 少しのねじれでは回さない。回り始めたら、その分を引いてなめらかにつなぐ
+    if (!P.on && Math.abs(d) > 7) { P.on = true; P.turn = Math.sign(d) * 7; navigator.vibrate?.(5); }
+    d = P.on ? d - P.turn : 0;
+    P.w ||= store.begin(P.mask ? 'マスクを調整' : '位置と大きさ');
+    if (P.mask) { const m = P.mask, [u0, v0] = P.g.uv(...P.mid), [u, v] = P.g.uv(...mid); P.w.apply((q) => { const x = O.find(q, c.id).c, t = A.local(x); for (const [key, val] of [['x', m.x + u - u0], ['y', m.y + v - v0], ['w', Math.max(0.01, m.w * k)], ['h', Math.max(0.01, m.h * k)], ['rot', round((m.rot || 0) + d, 1)]]) setValue(x, `${P.path}.${key}`, t, val); }); this.paint(); return; }
+    let size = Math.max(1, st.sx * k), rot = st.rot + d;
+    if (Math.abs(size - 100) < 2) size = 100;
+    if (P.on && Math.abs(rot - Math.round(rot / 90) * 90) < 3) rot = Math.round(rot / 90) * 90;
+    k = size / st.sx; d = rot - st.rot;
+    const r = (d * Math.PI) / 180, px = s.w * (0.5 + st.x) - P.mid[0], py = s.h * (0.5 + st.y) - P.mid[1];
+    let x1 = mid[0] + k * (px * Math.cos(r) - py * Math.sin(r)), y1 = mid[1] + k * (px * Math.sin(r) + py * Math.cos(r));
+    this.#lines = [];
+    if (prefs.snap && !st.ax && !st.ay) { if (Math.abs(x1 - s.w / 2) < 8 / this.k) { x1 = s.w / 2; this.#lines.push([x1, null]); } if (Math.abs(y1 - s.h / 2) < 8 / this.k) { y1 = s.h / 2; this.#lines.push([null, y1]); } }
+    P.w.apply((q) => { const x = O.find(q, c.id).c, t = A.local(x); setValue(x, 'x', t, x1 / s.w - 0.5); setValue(x, 'y', t, y1 / s.h - 0.5); setValue(x, 'sx', t, round(size, 10)); if (!x.uni) setValue(x, 'sy', t, round(Math.max(1, st.sy * k), 10)); if (P.on || isAnimated(x, 'rot')) setValue(x, 'rot', t, round(rot, 10)); });
+    this.paint();
   }
   #box = null;
   #inside(c, p) { const g = this.geo(c), [u, v] = g.uv(...p); return u >= 0 && u <= 1 && v >= 0 && v <= 1; }
@@ -293,6 +356,7 @@ export class Program extends Monitor {
   }
 
   #move(e) {
+    if (this.#fingers.has(e.pointerId)) { this.#fingers.set(e.pointerId, e); if (this.#pinch) { this.#doPinch(); return; } }
     const d = this.#drag, p = this.at(e);
     if (!d) {
       if (this.A.player.playing || this.mode || e.buttons) return;
@@ -307,6 +371,8 @@ export class Program extends Monitor {
     this.paint();
   }
   #up(e) {
+    this.#fingers.delete(e.pointerId);
+    if (this.#pinch) { if (this.#fingers.size < 2 && this.#pinch.w !== undefined) { this.#pinch.w?.commit(); this.#pinch.w = undefined; this.#lines = []; this.paint(); } if (!this.#fingers.size) this.#pinch = null; return; }
     const d = this.#drag;
     if (!d || e.pointerId !== d.id) return;
     this.#drag = null;
@@ -328,6 +394,7 @@ export class Program extends Monitor {
   startTyping(id, { fresh = false } = {}) {
     const { A } = this, c = O.find(A.s, id)?.c;
     if (!c || c.kind !== 'text') return;
+    if (A.phone) { A.emit('typing', id); return; } // スマホでは、下の板で打つ
     if (this.typing) this.stopTyping();
     A.player.pause();
     if (!this.live(c)) A.player.seek(c.f);

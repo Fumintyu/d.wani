@@ -147,9 +147,12 @@ export function makeCmds(A) {
   return L;
 }
 
+/** PCの画面だけで意味のある命令。スマホの一覧には出さない */
+const DESK_ONLY = new Set(['max', 'resetWs', 'tall', 'short', 'keys', 'fo-page', 'fo-smooth', 'fo-none']);
 /** 命令の id の並びから、メニューの項目を作る */
 export function menuOf(A, list) {
   return list.map((x) => {
+    if (A.phone && DESK_ONLY.has(x)) return false;
     if (x === null || typeof x === 'object') return x?.sub && Array.isArray(x.sub) ? { ...x, sub: menuOf(A, x.sub) } : x;
     const c = A.cmds.find((q) => q.id === x);
     if (!c) throw new Error('知らない命令 ' + x);
@@ -185,5 +188,6 @@ export function contextMenu(A, kind, e, data = {}) {
     mark: () => [{ text: 'マーカーを編集…', icon: 'edit', run: () => A.emit('mark', data.id) }, { text: '色', icon: 'paint', sub: LABELS.slice(1).map(([v, n]) => ({ text: n, color: v, run: () => A.edit('マーカーの色', (q) => { q.marks.find((m) => m.id === data.id).color = v; }) })) }, null, { text: 'マーカーを消す', icon: 'trash', danger: true, run: () => A.del() }, 'clearM'],
     ruler: () => [{ text: 'ここにマーカーを追加', icon: 'marker', run: () => A.addMark(data.f) }, null, 'in', 'out', 'markClip', 'clearIO', null, 'tcTc', 'tcSec', 'tcFr'],
   }[kind]();
-  openMenu(menuOf(A, list), at);
+  const title = A.phone ? { clip: store.sel.size > 1 ? `${store.sel.size}個のクリップ` : store.main?.name || 'クリップ', gap: 'すき間', timeline: 'タイムライン', trans: 'トランジション', key: 'キーフレーム', mark: 'マーカー', ruler: '時間' }[kind] : undefined;
+  openMenu(menuOf(A, list), at, { title });
 }

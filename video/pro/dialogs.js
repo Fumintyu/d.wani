@@ -197,10 +197,11 @@ export function prefsDialog(A, page = 'edit') {
       row('再生中のスクロール', select({ label: '再生中のスクロール', items: [['page', 'ページごとに'], ['smooth', 'なめらかに'], ['none', '動かさない']], get: () => prefs.follow, set: set('follow') })),
     ]],
     view: ['表示', () => [
-      row('時間の表し方', segment({ label: '時間の表し方', items: [['tc', '時:分:秒:コマ'], ['sec', '分:秒.小数'], ['fr', 'コマ数']], get: () => prefs.tc, set: set('tc') })),
+      row('時間の表し方', segment({ label: '時間の表し方', items: [['tc', '時:分:秒:コマ'], ['sec', '分:秒.小数'], ['frame', 'コマ数']], get: () => prefs.tc, set: set('tc') })),
       row('クリップの絵', segment({ label: 'クリップの絵', items: [['all', '並べる'], ['head', '両端だけ'], ['none', 'なし']], get: () => prefs.thumbs, set: set('thumbs') })),
+      row('画面の種類', segment({ label: '画面の種類', items: [['auto', '自動'], ['desk', 'パソコン用'], ['phone', 'スマホ用']], get: () => prefs.ui || 'auto', set: (v) => { if (v === (prefs.ui || 'auto')) return; store.pref('ui', v); toast('ページを開き直すと、画面が変わります。', { action: { text: '開き直す', run: async () => { await store.save().catch(() => {}); location.reload(); } }, ms: 9000 }); } })),
       sw('waves', '音の波形を出す'), sw('names', 'クリップの名前を出す'), sw('fxBadge', 'エフェクトの印を出す'), sw('safe', 'セーフマージンを出す'), sw('guides', '3分割の線を出す'),
-      h('div', { class: 'btns' }, btn('reset', '画面の並びを元に戻す', () => { A.emit('resetws'); toast('画面の並びを元に戻しました。'); }, { class: 'tiny' }), btn('keys', 'キーボードショートカット…', () => { d.close(); keysDialog(A); }, { class: 'tiny' })),
+      !A.phone && h('div', { class: 'btns' }, btn('reset', '画面の並びを元に戻す', () => { A.emit('resetws'); toast('画面の並びを元に戻しました。'); }, { class: 'tiny' }), btn('keys', 'キーボードショートカット…', () => { d.close(); keysDialog(A); }, { class: 'tiny' })),
     ]],
     save: ['保存', () => {
       const info = h('p', { class: 'note' }, '調べています…');
@@ -211,7 +212,7 @@ export function prefsDialog(A, page = 'edit') {
     }],
   };
   const body = h('div', { class: 'pf-b' }), tabs = h('div', { class: 'pf-t', role: 'tablist' }, Object.entries(pages).map(([id, [n]]) => h('button', { type: 'button', role: 'tab', 'data-id': id, onclick: () => show(id) }, n)));
-  const show = (id) => { for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.id === id)); body.replaceChildren(...pages[id][1]()); };
+  const show = (id) => { for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.id === id)); body.replaceChildren(...pages[id][1]().filter(Boolean)); };
   const d = openDialog([heading('環境設定', () => d), h('div', { class: 'pf' }, tabs, body)], { title: '環境設定', className: 'wide' });
   show(page);
 }
@@ -281,6 +282,34 @@ export function helpDialog(A, page = 'start') {
     about: ['このアプリ', () => [h('p', null, 'ワニカットは、ワニ博士同好会の動画編集アプリです。動画や写真は、この端末の中だけで扱います。どこにも送りません。'), h('p', { class: 'note' }, '動画の読み書きに Mediabunny（MPL-2.0）と FFmpeg の AAC エンコーダー（LGPL-2.1）を使っています。'),
       h('p', { class: 'note' }, `このブラウザ：動画の読み書き ${window.VideoEncoder ? '○' : '×'}・映像の処理（WebGL2）${A.player.renderer?.ok === false ? '×' : '○'}・${navigator.hardwareConcurrency || '?'}コア`)]],
   };
+  if (A.phone) {
+    const list = (l) => h('dl', { class: 'qa' }, l.map(([q, a]) => [h('dt', null, q), h('dd', null, a)]));
+    pages.start = ['はじめに', () => [h('ol', { class: 'steps' },
+      step(1, '素材を入れる', '「＋」を押して、動画や写真を選びます。何個でもまとめて選べて、選んだ順につながります。'),
+      step(2, '切る・縮める', 'クリップを押すと、両端につまみが出ます。引っぱると縮みます。赤い線の所で2つに分けるときは「分割」を押します。'),
+      step(3, '並べかえる・重ねる', 'クリップを長押しして、左右へ動かします。上へ持っていくと、映像の上に重なります。'),
+      step(4, '見た目を整える', 'クリップを選んでいる間は、下の道具が「速さ」「色」「エフェクト」などに変わります。道具は左右に動かすと、続きが出ます。'),
+      step(5, '文字・字幕・音楽を足す', '何も選んでいないときの、下の道具から選びます。'),
+      step(6, '書き出す', '右上の「書き出し」で、動画ファイルになります。')), h('p', { class: 'note' }, '困ったら ', go('機能をさがす', 'find'), ' で、やりたいことの名前を打ってみてください。')]];
+    pages.keys = ['指の動かし方', () => [list([
+      ['タイムラインを左右に動かす', '時間を送ります。設定を開いている間や、大きく見ている間は、プレビューの下の細い棒でも送れます。'],
+      ['2本の指で広げる・縮める', 'タイムラインでは目盛りが、プレビューでは選んでいる映像や文字の大きさが変わります。プレビューでは、指をひねると向きも変わります。'],
+      ['クリップを長押し', '離すとメニューが出ます。離さずに動かすと、並べかえや重ねる操作になります。'],
+      ['切れ目の四角い印を押す', '場面の切りかわり方（トランジション）を選べます。'],
+      ['文字を2回押す', '打ち直せます。'],
+      ['ひし形のボタンを押す', 'いまの位置や大きさを覚えます（キーフレーム）。時間を進めてから動かすと、その間が動きになります。'],
+      ['青い数字を押す', '数字を打てます。左右になぞると、少しずつ変わります。'],
+      ['設定の見出しを上下に動かす', '高さが変わります。下へはらうと閉じます。'],
+    ])]];
+    pages.tips = ['こつ', () => [list([
+      ['長い動画がカクカクする', '「環境設定 → 再生」で画質を「1/2」や「1/4」にするか、素材を長押しして「軽いコピーを作る」を選びます。書き出しは、いつも元の画質です。'],
+      ['映像と音を別々に動かしたい', 'クリップを選んで「音を分ける」を押します。'],
+      ['まとめて同じ設定にしたい', '「いくつも選ぶ」で、直したいクリップを順に押して選びます。全体に色をかけたいときは「調整レイヤー」が便利です。'],
+      ['顔や名前を隠したい', 'クリップを選んで「追いかける」を押し、隠したい所を四角で囲みます。'],
+      ['話していない部分を消したい', '「自動 → 無音の部分を自動で切る」を使います。'],
+      ['パソコンで続けたい', '右上のメニューの「ファイル → 作品をファイルに書き出す」で、素材ごと1つのファイルになります。パソコンの最初の画面から開けます。'],
+    ])]];
+  }
   const body = h('div', { class: 'pf-b help' }), tabs = h('div', { class: 'pf-t', role: 'tablist' }, Object.entries(pages).map(([id, [n]]) => h('button', { type: 'button', role: 'tab', 'data-id': id, onclick: () => show(id) }, n)));
   const show = (id) => { for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.id === id)); body.replaceChildren(...pages[id][1]().flat()); body.scrollTop = 0; };
   const d = openDialog([heading('使い方', () => d), h('div', { class: 'pf' }, tabs, body)], { title: '使い方', className: 'wide tall' });

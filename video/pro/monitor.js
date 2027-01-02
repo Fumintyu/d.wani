@@ -27,7 +27,7 @@ const ZOOMS = [['fit', '全体'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1
 const QUALS = [[1, 'フル画質'], [0.5, '1/2画質'], [0.25, '1/4画質']];
 
 export class Monitor {
-  zoom = 'fit'; px = 0; py = 0; k = 1;
+  zoom = 'fit'; px = 0; py = 0; k = 1; pad = 10;
 
   /** id … 'program' か 'source'。seq() は映しているシーケンス */
   constructor(A, id, player) {
@@ -74,7 +74,7 @@ export class Monitor {
     const s = this.seq, r = this.view.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     this.zoomB.textContent = this.zoom === 'fit' ? '全体' : Math.round(this.zoom * 100) + '%';
     if (!s || r.width < 4 || r.height < 4) return;
-    const pad = this.zoom === 'fit' ? (document.fullscreenElement ? 0 : 10) : 0, k = this.zoom === 'fit' ? Math.min((r.width - pad * 2) / s.w, (r.height - pad * 2) / s.h) : this.zoom / dpr;
+    const pad = this.zoom === 'fit' ? (document.fullscreenElement ? 0 : this.pad) : 0, k = this.zoom === 'fit' ? Math.min((r.width - pad * 2) / s.w, (r.height - pad * 2) / s.h) : this.zoom / dpr;
     const w = Math.max(2, s.w * k), hh = Math.max(2, s.h * k), mx = Math.max(0, (w - r.width) / 2 + 40), my = Math.max(0, (hh - r.height) / 2 + 40);
     this.k = k;
     this.px = this.zoom === 'fit' ? 0 : clamp(this.px, -mx, mx); this.py = this.zoom === 'fit' ? 0 : clamp(this.py, -my, my);
@@ -89,7 +89,7 @@ export class Monitor {
       if (!ctrl && this.zoom === 'fit') { if (Math.abs(e.deltaY) >= 1) { e.preventDefault(); this.step(Math.sign(e.deltaY || e.deltaX)); } return; }
       e.preventDefault();
       if (ctrl) {
-        const r = this.view.getBoundingClientRect(), s = this.seq, dpr = devicePixelRatio || 1, x = e.clientX - r.left - r.width / 2 - this.px, y = e.clientY - r.top - r.height / 2 - this.py, now = this.k * dpr, z = clamp(now * Math.exp(-e.deltaY * 0.0025), 0.05, 8), all = Math.min((r.width - 20) / s.w, (r.height - 20) / s.h) * dpr;
+        const r = this.view.getBoundingClientRect(), s = this.seq, dpr = devicePixelRatio || 1, x = e.clientX - r.left - r.width / 2 - this.px, y = e.clientY - r.top - r.height / 2 - this.py, now = this.k * dpr, z = clamp(now * Math.exp(-e.deltaY * 0.0025), 0.05, 8), all = Math.min((r.width - this.pad * 2) / s.w, (r.height - this.pad * 2) / s.h) * dpr;
         if (z <= all * 1.02) { this.setZoom('fit'); return; }
         this.zoom = z; this.px -= x * (z / now - 1); this.py -= y * (z / now - 1);
       } else { this.px -= e.deltaX; this.py -= e.deltaY; }

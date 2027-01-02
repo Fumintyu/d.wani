@@ -6,7 +6,7 @@ import { lengthOf, seqOf } from './model.js';
 import { LABELS } from './presets.js';
 import { prefs } from './store.js';
 import { exact, nearestFps } from './time.js';
-import { ask, askText, btn, heading, iconBtn, matches, openDialog, openMenu, search, toast } from './ui.js';
+import { ask, askText, btn, heading, holdOn, iconBtn, matches, openDialog, openMenu, search, toast } from './ui.js';
 import { clamp, fmtBytes, fmtSpan, fmtTime, h, rafOnce, uid } from './util.js';
 
 const SORTS = [['at', '読み込んだ順'], ['name', '名前'], ['dur', '長さ'], ['kind', '種類'], ['used', '使った回数']];
@@ -24,6 +24,12 @@ export class Bin {
     this.path = h('div', { class: 'crumbs', hidden: true });
     this.list = h('div', { class: 'scroll binlist', tabindex: 0, role: 'listbox', 'aria-label': '素材', 'aria-multiselectable': 'true' });
     this.el = h('div', { class: 'pane bin' }, this.tools, this.path, this.list);
+    if (A.phone) {
+      this.find.input.placeholder = 'さがす';
+      this.tools.replaceChildren(btn('plus', '読み込む', () => this.import(), { class: 'tiny go' }), this.find, btn(null, '選ぶ', () => this.#many(!this.many), { class: 'tiny' }), iconBtn('menu', '素材の一覧のメニュー', (e) => openMenu(this.#blank(), e.currentTarget, { title: '素材の一覧' })));
+      this.foot = h('div', { class: 'bin-many', hidden: true }, h('b', null, ''), btn(null, '本編に入れる', () => this.#putMany('insert'), { class: 'tiny go' }), btn(null, '重ねる', () => this.#putMany('over'), { class: 'tiny' }), iconBtn('close', 'やめる', () => this.#many(false)));
+      this.el.append(this.foot);
+    }
     const go = rafOnce(() => this.render());
     store.on('change', go); store.on('prefs', go);
     store.on('load', () => { this.folder = null; this.sel.clear(); this.#sig = ''; go(); });
@@ -57,7 +63,7 @@ export class Bin {
     const { A, list } = this;
     if (!A.p) return;
     if (this.folder && !A.p.bins.some((b) => b.id === this.folder)) this.folder = null;
-    const items = this.#items(), grid = prefs.binView !== 'list', cur = A.p.cur;
+    const items = this.#items().filter((x) => !(A.phone && x.kind === 'seq' && A.p.seqs.length === 1)), grid = prefs.binView !== 'list', cur = A.p.cur;
     const sig = JSON.stringify([grid, prefs.binSort, prefs.binDesc, this.q, this.folder, cur, items.map((x) => [x.id, x.name, x.label, x.used, x.n, x.gone, x.dur && Math.round(x.dur * 10), x.size, x.type, !!x.a?.note, !!x.m?.proxy, x.up])]);
     for (const id of this.sel) if (!items.some((x) => x.id === id)) this.sel.delete(id);
     if (sig !== this.#sig) {
@@ -75,7 +81,7 @@ export class Bin {
     }
     this.#marks();
   }
-  #empty(first) { return first ? h('div', { class: 'void drop' }, svgBig('import'), h('p', null, 'ここに、動画・写真・音楽を放りこむ'), btn('plus', 'ファイルをえらぶ', () => this.import(), { class: 'go' }), h('small', null, 'ファイルはこの端末の中だけで使い、どこにも送られません')) : h('div', { class: 'void' }, h('p', null, this.q ? '見つかりませんでした' : 'このフォルダーは空です')); }
+  #empty(first) { return first ? h('div', { class: 'void drop' }, svgBig('import'), h('p', null, this.A.phone ? '動画・写真・音楽を読み込む' : 'ここに、動画・写真・音楽を放りこむ'), btn('plus', 'ファイルをえらぶ', () => this.import(), { class: 'go' }), h('small', null, 'ファイルはこの端末の中だけで使い、どこにも送られません')) : h('div', { class: 'void' }, h('p', null, this.q ? '見つかりませんでした' : 'このフォルダーは空です')); }
   #crumbs() {
     const { A, path } = this, l = [];
     for (let id = this.folder; id; ) { const b = A.p.bins.find((x) => x.id === id); if (!b) break; l.unshift(b); id = b.up || null; }
@@ -86,6 +92,7 @@ export class Bin {
 
   #on(el, x) {
     this.#els.set(x.id, el);
+    if (this.A.phone) { el.addEventListener('click', () => this.#tap(x, el)); holdOn(el, () => { if (!this.sel.has(x.id)) this.#pick(x.id, {}); openMenu(this.#menu(x), el, { title: x.name }); }); return el; }
     el.addEventListener('pointerdown', (e) => this.#down(e, x));
     el.addEventListener('dblclick', () => this.open(x));
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (!this.sel.has(x.id)) this.#pick(x.id, {}); openMenu(this.#menu(x), { x: e.clientX, y: e.clientY }); });
@@ -127,6 +134,18 @@ export class Bin {
     if (shift && this.#last && ids.includes(this.#last)) { const [a, b] = [ids.indexOf(this.#last), ids.indexOf(id)].sort((x, y) => x - y); if (!ctrl) this.sel.clear(); for (const x of ids.slice(a, b + 1)) this.sel.add(x); } else if (ctrl) { if (this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); this.#last = id; } else { this.sel = new Set([id]); this.#last = id; }
     this.#marks();
   }
+  /** 指で押したとき。いくつも選んでいる途中なら選ぶ・外す、そうでなければ使い方を選んでもらう */
+  #tap(x, el) {
+    const { A } = this, sound = x.m?.kind === 'audio', put = (how) => () => A.emit('place', this.carryItem([x]).items, how);
+    if (x.kind === 'bin') { this.go(x.id); return; }
+    this.#pick(x.id, { ctrl: this.many });
+    if (this.many) { this.#count(); return; }
+    if (x.gone) { A.emit('relink', x.a.media); return; }
+    openMenu([x.kind === 'seq' && { text: 'ひらいて編集する', icon: 'nest', run: () => this.open(x) }, sound ? { text: '再生位置に入れる', icon: 'insert', run: put('insert') } : { text: '本編に入れる', icon: 'insert', run: put('insert') }, !sound && { text: '上に重ねる', icon: 'layerUp', run: put('over') }, !sound && { text: '最後につなげる', icon: 'next', run: put('end') }, null, { text: '見る・使う範囲を決める', icon: 'markIn', run: () => A.emit('source', x.kind === 'seq' ? { seq: x.s.id } : { media: x.a.media }) }, { text: 'そのほか', icon: 'menu', sub: () => this.#menu(x) }], el, { title: x.name });
+  }
+  #many(on) { this.many = on; this.foot.hidden = !on; this.sel.clear(); this.el.classList.toggle('many', on); this.#marks(); this.#count(); }
+  #count() { this.foot.firstChild.textContent = this.sel.size ? `${this.sel.size}個` : '使うものを押す'; for (const b of this.foot.querySelectorAll('.btn')) b.disabled = !this.sel.size; }
+  #putMany(how) { const { items } = this.carryItem(); this.#many(false); this.A.emit('place', items, how); }
   get picked() { return (this.items || []).filter((x) => this.sel.has(x.id)); }
   /** タイムラインに運べる形。part で映像だけ・音だけ */
   carryItem(l = this.picked) { const items = l.filter((x) => x.kind !== 'bin' && !x.gone).map((x) => { if (x.kind === 'seq') return { seq: x.s.id }; const { a, m } = x, fps = m?.kind === 'video' ? exact(nearestFps(m.fps) || 30) : 30; return { media: a.media, ...(a.in !== undefined && a.in !== null && m?.kind !== 'image' ? { from: a.in / fps } : {}), ...(a.out !== undefined && a.out !== null && m?.kind !== 'image' ? { to: a.out / fps } : {}) }; }); return { kind: l.length === 1 && l[0].kind === 'seq' ? 'seq' : 'media', items, name: l.length > 1 ? `${l.length}個の素材` : l[0]?.name || '', bin: l.map((x) => x.id) }; }
@@ -202,7 +221,7 @@ export class Bin {
   }
   info(x) {
     const { m, a } = x, d = openDialog([], { title: '素材の情報', className: 'small' }), rows = [['種類', KIND[m.kind]], ['ファイル', m.name], ['ファイルの大きさ', fmtBytes(m.blob.size)], m.duration && m.kind !== 'image' && ['長さ', fmtSpan(m.duration)], m.w && ['画面の大きさ', `${m.w}×${m.h}`], m.kind === 'video' && ['1秒のコマ数', String(Math.round(m.fps * 1000) / 1000)], m.info.video && ['映像の形式', m.info.video + (m.info.bps ? `（約${(m.info.bps / 1e6).toFixed(1)}Mbps）` : '')], m.info.audio && ['音の形式', `${m.info.audio}・${m.info.rate}Hz・${m.info.ch === 1 ? 'モノラル' : m.info.ch === 2 ? 'ステレオ' : m.info.ch + 'チャンネル'}`], m.kind === 'video' && ['透明な部分', m.alpha ? 'あり' : 'なし'], m.kind === 'video' && ['軽いコピー', m.proxy ? `あり（${m.proxy.w}×${m.proxy.h}）` : 'なし'], a.note && ['メモ', a.note], m.note && ['注意', m.note]].filter(Boolean);
-    d.append(heading('素材の情報', d), h('dl', { class: 'facts' }, rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])));
+    d.append(heading('素材の情報', () => d), h('dl', { class: 'facts' }, rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])));
   }
 }
 const svgBig = (name) => h('span', { class: 'bigi', html: icon(name) });

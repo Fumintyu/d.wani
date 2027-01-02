@@ -317,7 +317,7 @@ export class App extends Emitter {
       const near = s.tracks.find((x) => x.id === s.tv).clips.flatMap((c) => [[c, 'ti', c.f], [c, 'to', O.endOf(c)]]).sort((a, b) => Math.abs(a[2] - f) - Math.abs(b[2] - f))[0];
       if (near) both(near[0].id, near[1]);
     }
-    let done = 0;
+    let done = 0, last = null;
     this.edit('トランジション', (q) => {
       for (const [id, side] of marks.values()) {
         const isA = O.find(q, id).t.type === 'a';
@@ -325,14 +325,15 @@ export class App extends Emitter {
         const x = isA ? (typeof sound === 'string' ? sound : prefs.transA) : type || prefs.transV;
         O.setTrans(q, id, side, { type: x, n: Math.max(2, type && !isA ? nearFrame(transOf(x).dur * prefs.transN, q.fps) : n), p: isA ? {} : transDefaults(x) });
         done++;
+        if (!last || (last.isA && !isA)) last = { id, side, isA };
       }
       return done > 0;
     });
-    if (!done) toast('トランジションをつける切れ目を選んでください。');
+    if (!done) toast('トランジションをつける切れ目を選んでください。'); else this.emit('added', { kind: 'trans', ...last });
   }
 
   /** 選んでいるトランジションを、別の種類に変える */
-  swapTrans(type) { const { pick } = this.store; if (pick?.kind !== 'trans') return; this.edit('トランジションの種類', (q) => { const c = O.find(q, pick.id)?.c, x = c?.[pick.side]; if (x) Object.assign(x, { type, p: transDefaults(type) }); }); this.store.choose(pick); }
+  swapTrans(type) { const { pick } = this.store; if (pick?.kind !== 'trans') return; this.edit('トランジションの種類', (q) => { const c = O.find(q, pick.id)?.c, x = c?.[pick.side]; if (x) Object.assign(x, { type, p: transDefaults(type) }); }); this.store.choose(pick); this.emit('added', { kind: 'trans', id: pick.id, side: pick.side }); }
   /** 選んでいるキーフレームの、次までの進み方を変える */
   easeKeys(e) { const { pick } = this.store; if (pick?.kind === 'key') this.edit('進み方', (q) => { for (const x of O.find(q, pick.id)?.c.k[pick.path] || []) if (pick.ts.includes(x.t)) x.e = structuredClone(e); }); }
 
@@ -400,7 +401,7 @@ export class App extends Emitter {
 
   /** item … { kind, name, … }。離した場所が受け取れるときだけ、drop が呼ばれる */
   carry(e, item, { onstart, onend, img } = {}) {
-    if (e.button) return;
+    if (e.button || this.phone) return;
     const x0 = e.clientX, y0 = e.clientY, id = e.pointerId, touch = e.pointerType === 'touch';
     let on = false, over = null, wait = 0;
     const begin = (ev) => { on = true; carry.data = item; onstart?.(); document.body.classList.add('carrying'); carry.ghost = h('div', { class: 'ghost' }, img && (img.nodeType ? img : h('img', { src: img, alt: '' })), h('span', null, item.name)); document.body.append(carry.ghost); move(ev); };

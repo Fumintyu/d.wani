@@ -38,7 +38,7 @@ export class Home {
       h('div', { class: 'home-b' },
         h('div', { class: 'hero' }, this.mouth,
           h('div', { class: 'blank' }, h('small', null, '何もない画面から'), SIZES.slice(0, 3).map((x) => h('button', { type: 'button', class: 'size', 'data-tip': x.note, onclick: () => go.blank(x) }, h('i', { style: { width: (26 * x.w) / Math.max(x.w, x.h) + 'px', height: (26 * x.h) / Math.max(x.w, x.h) + 'px' } }), h('b', null, x.name), h('small', null, x.id))),
-            h('button', { type: 'button', class: 'size', 'data-tip': `「作品をファイルに書き出す」で作ったファイル（${EXT}）`, onclick: () => pickFiles('', false).then(([f]) => f && go.load([f])) }, svg('folder'), h('b', null, '作品ファイル'), h('small', null, 'を開く'))),
+            h('button', { type: 'button', class: 'size', 'data-tip': `「作品をファイルに書き出す」で作ったファイル（${EXT}）`, onclick: () => pickFiles('', false).then(([f]) => f && go.load([f])) }, svg('folder'), h('b', null, 'ファイル'), h('small', null, '作品を開く'))),
           h('p', { class: 'safe' }, svg('lock'), '動画はこの端末の中だけで編集します。どこにも送られません。')),
         this.past),
       h('footer', { class: 'foot' }, '動画の読み書きに ', lic('mediabunny', 'Mediabunny（MPL-2.0）'), ' と ', lic('ffmpeg-LGPLv2.1', 'FFmpegのAACエンコーダー（LGPL-2.1）'), ' を使っています。')));

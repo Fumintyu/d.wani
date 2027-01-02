@@ -7,6 +7,8 @@ import { Desk } from './desk.js';
 import { filesFrom, importTo, loading } from './files.js';
 import { Home } from './home.js';
 import { Keys } from './keys.js';
+import { Mobile } from './mobile.js';
+import * as O from './ops.js';
 import { EXT, unpackProject } from './pack.js';
 import { keepForever } from './storage.js';
 import { prefs } from './store.js';
@@ -19,7 +21,9 @@ A.cmds = makeCmds(A);
 A.keys = new Keys(A.cmds, { run: (id) => A.run(id), busy: () => root.hidden || !!document.querySelector('dialog[open]') });
 wire(A);
 
-const shell = new Desk(A);
+// 広い画面ではPC用、せまい画面ではスマホ用の並べ方にする。作品もできることも同じ
+const start = new URLSearchParams(location.search), kind = start.get('ui') || prefs.ui || 'auto';
+const shell = (kind === 'auto' ? innerWidth >= 900 && innerHeight >= 500 : kind === 'desk') ? new Desk(A) : new Mobile(A);
 root.append(shell.el);
 catchFiles(A, root);
 let started = false;
@@ -36,9 +40,9 @@ const home = new Home(homeEl, {
     const ok = await importTo(A, files);
     if (!ok.length) return;
     // 動画と写真は順番に、音だけの素材は頭から、タイムラインに並べる
-    const pics = ok.filter((m) => m.kind !== 'audio'), sounds = ok.filter((m) => m.kind === 'audio');
+    const pics = ok.filter((m) => m.kind !== 'audio'), sounds = ok.filter((m) => m.kind === 'audio'), a2 = pics.length ? O.tracksOf(A.s, 'a')[1]?.id : undefined;
     if (pics.length) A.put(pics.map((m) => ({ media: m.id })), { f: 0 });
-    for (const m of sounds) A.put([{ media: m.id }], { f: 0, avoid: true });
+    for (const m of sounds) A.put([{ media: m.id }], { f: 0, ta: a2, avoid: true });
     store.select([]); player.seek(0);
   },
   blank: (size) => enter(() => store.create({ w: size?.w, h: size?.h })).then(() => { if (size) A.s.fixed = size.id !== '16:9'; }),
@@ -98,7 +102,7 @@ store.on('saved', () => { if (store.saved && !store.kept) { store.kept = true; k
 if (!framed && !document.documentElement.dataset.dev) navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 window.__app = A;
-const start = new URLSearchParams(location.search), at = location.hash.slice(1);
+const at = location.hash.slice(1);
 if (start.has('new')) await home.go.blank();
 else { homeEl.hidden = false; await home.refresh(); if (at) { history.replaceState(null, '', location.pathname + location.search); await home.go.open(at); } }
 export { A, prefs };

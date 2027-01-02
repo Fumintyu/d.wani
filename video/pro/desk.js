@@ -8,7 +8,7 @@ import { Docks, WORKS } from './dock.js';
 import { LOGO } from './icons.js';
 import { effectsPanel, titlesPanel } from './library.js';
 import { showKey } from './keys.js';
-import { Meter } from './meters.js';
+import { Meter, runMeters } from './meters.js';
 import { HistoryPanel, MarksPanel } from './lists.js';
 import { MixerPanel } from './mixer.js';
 import { Probe } from './probe.js';
@@ -41,11 +41,7 @@ class TimelinePane {
     A.on('tool', () => this.#marks());
     player.on('time', () => this.time.sync());
     const over = tl.over; tl.over = () => { over(); zoom.sync(); };
-    // メーターは、鳴っている間と、針が落ちきるまでだけ動かす
-    let run = false;
-    const tick = () => { const m = player.meter; this.meter.draw(m ? m.master : null); tl.meters(m?.tracks); A.emit('meter', m); reduce(m); if (player.playing || !this.meter.quiet) requestAnimationFrame(tick); else { run = false; tl.meters(null); A.emit('meter', null); } };
-    const reduce = (m) => { const g = {}; for (const x of [m?.gr, ...Object.values(m?.tracks || {}).map((t) => t?.gr)]) Object.assign(g, x); for (const el of document.querySelectorAll('[data-gr]')) el.lastChild.style.setProperty('--g', `${Math.min(100, -(g[el.dataset.gr] || 0) * 4)}%`); };
-    player.on('state', () => { if (!run) { run = true; requestAnimationFrame(tick); } });
+    runMeters(A, this.meter);
     this.#marks();
   }
   #marks() { const { A } = this; for (const b of this.tools.children) b.setAttribute('aria-pressed', String(b.dataset.tool === A.tool)); for (const b of this.el.querySelectorAll('[data-cmd]')) { const c = A.cmds.find((x) => x.id === b.dataset.cmd); if (c?.check) b.setAttribute('aria-pressed', String(!!c.check())); } }
@@ -82,6 +78,8 @@ export class Desk {
   constructor(A, panels = []) {
     A.player.beyond = true;
     this.A = A;
+    // 指で使う大きな画面（タブレット）では、つまみやボタンを大きくする
+    document.documentElement.classList.toggle('touchy', matchMedia('(pointer: coarse)').matches);
     A.menu = (kind, e, data) => contextMenu(A, kind, e, data);
     A.pm = new Program(A);
     A.sm = new Source(A);

@@ -16,7 +16,7 @@ import { clamp, h, rafOnce, uid } from './util.js';
 const count = (s) => [...s.replace(/\s/g, '')].length;
 
 export class CaptionPanel {
-  #rows = new Map(); #sig = ''; #now = null; #lookSig = '';
+  #rows = new Map(); #sig = null; #now = null; #lookSig = '';
   constructor(A) {
     this.A = A;
     this.tabs = h('div', { class: 'strip-t cap-t', role: 'tablist' });
@@ -174,6 +174,8 @@ export class CaptionPanel {
 
   // ---- 見た目 ----
 
+  /** 見た目の設定を開く・閉じる */
+  looks(on) { if (this.look.hidden === on) this.#look(); }
   #look() { const on = this.look.hidden; this.look.hidden = !on; this.lookB.setAttribute('aria-pressed', String(on)); this.el.classList.toggle('looking', on); this.#lookSig = ''; if (on && !this.track) { this.A.edit('字幕トラックを追加', (q) => { O.addTrack(q, 'c'); }); } this.#lookSync(); }
   #lookSync() {
     const t = this.track;

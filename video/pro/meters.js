@@ -32,3 +32,12 @@ export class Meter {
   }
   get quiet() { return this.#now[0] < 1e-4 && this.#now[1] < 1e-4; }
 }
+
+/** 鳴っている間と、針が落ちきるまでだけ、メーターを動かす。main … いつも見えている大きなメーター（なければ null） */
+export function runMeters(A, main = null) {
+  const { player } = A;
+  let run = false, rest = 0;
+  const reduce = (m) => { const g = {}; for (const x of [m?.gr, ...Object.values(m?.tracks || {}).map((t) => t?.gr)]) Object.assign(g, x); for (const el of document.querySelectorAll('[data-gr]')) el.lastChild.style.setProperty('--g', `${Math.min(100, -(g[el.dataset.gr] || 0) * 4)}%`); };
+  const tick = () => { const m = player.meter; main?.draw(m ? m.master : null); A.tl.meters(m?.tracks); A.emit('meter', m); reduce(m); rest = player.playing ? 30 : rest - 1; if (player.playing || (main ? !main.quiet : rest > 0)) requestAnimationFrame(tick); else { run = false; A.tl.meters(null); A.emit('meter', null); } };
+  player.on('state', () => { if (!run) { run = true; requestAnimationFrame(tick); } });
+}

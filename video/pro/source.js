@@ -18,7 +18,7 @@ export class Source extends Monitor {
     this.player.scrubSound = prefs.scrub;
     this.wave = h('canvas', { class: 'src-wave' });
     this.head = h('div', { class: 'src-head' }, h('b', null, ''), h('span', null, ''));
-    this.none = h('div', { class: 'void' }, h('p', null, '素材の一覧でダブルクリックすると、ここに出ます'), h('small', null, '使う範囲を決めてから、タイムラインに置けます'));
+    this.none = h('div', { class: 'void' }, h('p', null, A.phone ? '素材の一覧で選ぶと、ここに出ます' : '素材の一覧でダブルクリックすると、ここに出ます'), h('small', null, '使う範囲を決めてから、タイムラインに置けます'));
     this.stage.append(this.wave);
     this.view.append(this.head, this.none);
     const c = (ic, label, run, cls = '', key = '') => iconBtn(ic, label, run, { class: cls, 'data-key': key });
@@ -56,7 +56,7 @@ export class Source extends Monitor {
     this.head.hidden = !src.s;
     this.head.firstChild.textContent = src.s?.name || '';
     this.head.lastChild.textContent = this.media ? (this.media.kind === 'audio' ? '音声' : `${this.media.w}×${this.media.h}`) : src.s ? 'シーケンス' : '';
-    for (const b of this.bar.querySelectorAll('button')) b.disabled = !src.s;
+    for (const b of (this.btns ||= [...this.bar.querySelectorAll('button')])) b.disabled = !src.s;
     player.forget?.();
     if (src.s) { player.reset(0); this.fit(); if (at !== null) player.seek(Math.round(at * exact(src.s.fps))); }
     this.#wave();

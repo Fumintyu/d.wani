@@ -85,6 +85,25 @@ export function askText({ title, value = '', ok = '決定', placeholder = '', no
 
 // ---- メニュー --------------------------------------------------------------
 
+/** スマホの画面か。一覧や色えらびを、画面の下から出す */
+export const isPhone = () => document.documentElement.classList.contains('phone');
+/** 下から出す板の、後ろの幕。出た直後の指ばなれは無視する */
+function veil(el, close, cls = '') {
+  const t = performance.now(), back = h('div', { class: 'menu-back ' + cls, 'data-menu-owner': '' }, el);
+  back.addEventListener('click', (e) => { if (performance.now() - t < 320) { e.stopPropagation(); e.preventDefault(); } else if (e.target === back) close(); }, true);
+  return back;
+}
+/** 指で長く押したとき。離しても、ふつうに押したことにはしない */
+export function holdOn(el, fn) {
+  let id = 0, x = 0, y = 0, done = false;
+  const stop = () => clearTimeout(id);
+  el.addEventListener('pointerdown', (e) => { done = false; if (e.pointerType === 'mouse') return; x = e.clientX; y = e.clientY; stop(); id = setTimeout(() => { done = true; navigator.vibrate?.(10); fn(e); }, 420); });
+  el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) stop(); });
+  for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, stop);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('click', (e) => { if (done) { done = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
+
 let menus = [];
 export const closeMenus = (from = 0) => { for (const m of menus.splice(from)) m.remove(); if (!menus.length) removeEventListener('pointerdown', outside, true); };
 const outside = (e) => { if (!e.target.closest?.('.menu, [data-menu-owner]')) closeMenus(); };
@@ -94,22 +113,32 @@ const outside = (e) => { if (!e.target.closest?.('.menu, [data-menu-owner]')) cl
  */
 export function openMenu(items, at, { level = 0, min = 0, title = 'メニュー' } = {}) {
   closeMenus(level);
-  const list = h('div', { class: 'menu', role: 'menu', 'aria-label': title, style: min ? { minWidth: min + 'px' } : {} });
+  const low = isPhone(), list = h('div', { class: 'menu', role: 'menu', 'aria-label': title, style: min ? { minWidth: min + 'px' } : {} });
   let prev = true;
   for (const it of items.flat().filter((x) => x !== false && x !== undefined)) {
     if (it === null) { if (!prev) list.append(h('hr', null)); prev = true; continue; }
     if (it.head) { list.append(h('p', { class: 'menu-head' }, it.head)); continue; }
     prev = false;
-    const b = h('button', { type: 'button', role: 'menuitem', class: 'mi' + (it.danger ? ' danger' : ''), disabled: it.on === false, 'aria-haspopup': it.sub ? 'menu' : null },
-      h('span', { class: 'mi-mark', html: it.check ? icon('check') : it.icon ? icon(it.icon) : '', style: it.color ? { background: it.color } : {} }), h('span', { class: 'mi-text' }, it.text), it.key && h('kbd', null, it.key), it.sub && h('span', { class: 'mi-sub', html: icon('next') }));
+    const b = h('button', { type: 'button', role: 'menuitem', class: 'mi' + (it.danger ? ' danger' : '') + (it.check ? ' checked' : ''), disabled: it.on === false, 'aria-haspopup': it.sub ? 'menu' : null },
+      h('span', { class: 'mi-mark', html: it.check && !low ? icon('check') : it.icon ? icon(it.icon) : '', style: it.color ? { background: it.color } : {} }), h('span', { class: 'mi-text' }, it.text), low && it.check && h('span', { class: 'mi-ck', html: icon('check') }), it.key && h('kbd', null, it.key), it.sub && h('span', { class: 'mi-sub', html: icon('next') }));
     if (it.color) b.firstChild.classList.add('dot');
-    const open = () => { const r = b.getBoundingClientRect(); openMenu(typeof it.sub === 'function' ? it.sub() : it.sub, { x: r.right - 3, y: r.top - 5, left: r.left + 3 }, { level: level + 1 }); };
+    const open = () => { const r = b.getBoundingClientRect(); openMenu(typeof it.sub === 'function' ? it.sub() : it.sub, { x: r.right - 3, y: r.top - 5, left: r.left + 3 }, { level: level + 1, title: it.text }); };
     b.addEventListener('click', () => { if (it.sub) { open(); return; } closeMenus(); it.run?.(); });
     b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'touch') return; if (it.sub) open(); else closeMenus(level + 1); });
     list.append(b);
   }
   if (list.lastChild?.tagName === 'HR') list.lastChild.remove();
-  ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(list);
+  const front = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+  if (low) {
+    const back = veil(list, () => closeMenus());
+    list.classList.add('low');
+    if (level || title !== 'メニュー') list.prepend(h('header', { class: 'menu-top' }, level > 0 && iconBtn('back', '戻る', () => closeMenus(level)), h('b', null, title)));
+    front.append(back);
+    menus.push(back);
+    list.querySelector('.mi.checked')?.scrollIntoView({ block: 'nearest' });
+    return list;
+  }
+  front.append(list);
   const w = list.offsetWidth, t = list.offsetHeight, r = at.getBoundingClientRect?.();
   let x = r ? r.left : at.x, y = r ? r.bottom + 2 : at.y;
   if (x + w > innerWidth - 6) x = at.left !== undefined ? at.left - w : r ? r.right - w : innerWidth - w - 6;
@@ -127,13 +156,20 @@ export function openMenu(items, at, { level = 0, min = 0, title = 'メニュー'
   if (!level) list.querySelector('.mi:not(:disabled)')?.focus({ preventScroll: true, focusVisible: false });
   return list;
 }
-addEventListener('blur', () => closeMenus());
-addEventListener('resize', () => closeMenus());
+addEventListener('blur', () => { if (!isPhone()) closeMenus(); });
+addEventListener('resize', () => { if (!isPhone()) closeMenus(); });
 
 /** 小さな窓を、要素のそばに出す（色えらびなど）。外を押すと閉じる */
 export function popover(anchor, content, { className = '', onclose } = {}) {
-  const box = h('div', { class: 'pop ' + className }, content), r = anchor.getBoundingClientRect();
-  (anchor.closest('dialog') || document.body).append(box);
+  const box = h('div', { class: 'pop ' + className }, content), r = anchor.getBoundingClientRect(), front = anchor.closest('dialog') || document.body;
+  if (isPhone()) {
+    const back = veil(box, () => box.close(), 'clear');
+    box.classList.add('low');
+    front.append(back);
+    box.close = () => { back.remove(); onclose?.(); }; box.place = () => {};
+    return box;
+  }
+  front.append(box);
   const put = () => { const w = box.offsetWidth, t = box.offsetHeight; box.style.left = clamp(r.left + r.width / 2 - w / 2, 6, Math.max(6, innerWidth - w - 6)) + 'px'; box.style.top = (r.bottom + t + 8 < innerHeight ? r.bottom + 6 : r.top - t - 6 > 0 ? r.top - t - 6 : Math.max(6, innerHeight - t - 6)) + 'px'; };
   put();
   const off = (e) => { if (!box.contains(e.target) && !e.target.closest?.('.pop, .menu')) close(); }, esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
@@ -171,7 +207,7 @@ export function numField(o) {
   const type = () => {
     if (input || el.classList.contains('off')) return;
     const v = o.get();
-    input = h('input', { type: 'text', class: 'num-in', value: v === null ? '' : o.text ? o.text(v) : show(v, step), inputmode: 'decimal', 'aria-label': label });
+    input = h('input', { type: 'text', class: 'num-in', value: v === null ? '' : o.text ? o.text(v) : show(v, step), inputmode: min < 0 || o.parse ? 'text' : 'decimal', 'aria-label': label });
     el.textContent = '';
     el.append(input);
     input.select();
@@ -217,11 +253,12 @@ export function slider(o) {
   if (o.track) el.style.setProperty('--track', o.track);
   const fix = (v) => clamp(Math.round(v / step) * step, min, max);
   el.sync = () => { const v = o.get(), k = clamp(pos(v ?? zero), 0, 1) * 100, z = clamp(pos(zero), 0, 1) * 100; el.style.setProperty('--a', Math.min(k, z) + '%'); el.style.setProperty('--b', Math.max(k, z) + '%'); el.style.setProperty('--n', k / 100); el.setAttribute('aria-valuenow', v ?? ''); el.classList.toggle('mixed', v === null); };
-  let on = false;
-  const go = (e) => { const r = el.getBoundingClientRect(), w = 7; let k = clamp((e.clientX - r.left - w) / (r.width - w * 2), 0, 1); const z = clamp(pos(zero), 0, 1); if (o.zero === undefined && min < 0 && max > 0 && Math.abs(k - z) < 0.012) k = z; o.set(fix(val(k)), true); el.sync(); };
-  el.addEventListener('pointerdown', (e) => { if (e.button) return; on = true; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); go(e); });
-  el.addEventListener('pointermove', (e) => { if (on) go(e); });
-  for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => { if (on) { on = false; o.done?.(); } });
+  let on = false, from = null;
+  const go = (e) => { const r = el.getBoundingClientRect(), w = 7; let k = clamp(from ? from.k + (e.clientX - from.x) / (r.width - w * 2) : (e.clientX - r.left - w) / (r.width - w * 2), 0, 1); const z = clamp(pos(zero), 0, 1); if (o.zero === undefined && min < 0 && max > 0 && Math.abs(k - z) < 0.012) k = z; o.set(fix(val(k)), true); el.sync(); };
+  // 指では、上下の送りとまちがえないよう横に動いてから始める。押しただけなら、そこへ移す
+  el.addEventListener('pointerdown', (e) => { if (e.button) return; el.setPointerCapture(e.pointerId); el.focus({ preventScroll: true }); if (e.pointerType === 'touch') from = { x: e.clientX, k: clamp(pos(o.get() ?? zero), 0, 1) }; else { on = true; go(e); } });
+  el.addEventListener('pointermove', (e) => { if (from && !on && Math.abs(e.clientX - from.x) > 5) { on = true; from.x = e.clientX; } if (on) go(e); });
+  for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, (e) => { if (from && !on && t === 'pointerup') { from = null; go(e); on = true; } from = null; if (on) { on = false; o.done?.(); } });
   el.addEventListener('dblclick', () => { if (o.reset !== undefined) { o.set(o.reset, false); o.done?.(); el.sync(); } });
   el.addEventListener('keydown', (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const k = clamp(pos(o.get() ?? zero) + d * (e.shiftKey ? 0.1 : 0.01), 0, 1), v = fix((o.get() ?? 0) + d * step * (e.shiftKey ? 10 : 1)); o.set(log ? fix(val(k)) : v, false); o.done?.(); el.sync(); });
   el.sync();

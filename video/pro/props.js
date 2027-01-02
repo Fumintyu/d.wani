@@ -35,10 +35,11 @@ export class Rows {
 
   /** 見出しのついた、たためる区分け */
   sec(id, title, fn, { right = null, open = true, icon: ic = null, toggle = null } = {}) {
-    const key = id, up = this.box, body = h('div', { class: 'sec-b' }), on = open && !folded.has(key);
-    const head = h('header', { class: 'sec-h' }, h('button', { type: 'button', class: 'sec-t', 'aria-expanded': String(on), onclick: () => { const now = head.firstChild.getAttribute('aria-expanded') !== 'true'; head.firstChild.setAttribute('aria-expanded', String(now)); body.hidden = !now; if (now) folded.delete(key); else folded.add(key); if (now) this.sync(); } }, svg('chev'), ic && svg(ic), h('b', null, title)), toggle, right);
+    const key = id, up = this.box, body = h('div', { class: 'sec-b' }), bare = this.flat && up === this.el, on = bare || (open && !folded.has(key));
+    // 区分けが1つだけのスマホの板では、板の見出しがあるので、ここの見出しは出さない
+    const head = bare ? (toggle || [right].flat().some(Boolean) ? h('header', { class: 'sec-h bare' }, toggle, right) : null) : h('header', { class: 'sec-h' }, h('button', { type: 'button', class: 'sec-t', 'aria-expanded': String(on), onclick: () => { const now = head.firstChild.getAttribute('aria-expanded') !== 'true'; head.firstChild.setAttribute('aria-expanded', String(now)); body.hidden = !now; if (now) folded.delete(key); else folded.add(key); if (now) this.sync(); } }, svg('chev'), ic && svg(ic), h('b', null, title)), toggle, right);
     body.hidden = !on;
-    const el = h('section', { class: 'sec', 'data-sec': id }, head, body);
+    const el = h('section', { class: 'sec' + (bare ? ' flat' : ''), 'data-sec': id }, head, body);
     up.append(el);
     this.box = body;
     fn(this);
@@ -144,10 +145,12 @@ export function eqEditor(R, path, own = null) {
     const fs = Array.from({ length: Math.ceil(W / 2) + 1 }, (_, i) => F(i * 2)), v = eqCurve(b, fs);
     g.beginPath(); v.forEach((y, i) => (i ? g.lineTo(i * 2, Y(clamp(y, -40, 40))) : g.moveTo(0, Y(clamp(y, -40, 40))))); g.strokeStyle = '#7fd6a8'; g.lineWidth = 2; g.stroke(); g.lineTo(W, Y(0)); g.lineTo(0, Y(0)); g.fillStyle = 'rgba(127,214,168,.14)'; g.fill(); g.lineWidth = 1;
     b.forEach((x, i) => { g.beginPath(); g.arc(X(x.f), Y(x.t === 'hp' || x.t === 'lp' ? 0 : x.g), i === cur ? 7.5 : 6, 0, 7); g.fillStyle = x.on ? (i === cur ? '#ffd94a' : '#fff') : 'rgba(255,255,255,.28)'; g.fill(); g.strokeStyle = '#111'; g.stroke(); g.fillStyle = '#111'; g.textAlign = 'center'; g.fillText(i + 1, X(x.f), Y(x.t === 'hp' || x.t === 'lp' ? 0 : x.g) + 3.5); g.textAlign = 'left'; });
+    wideRow.hidden = cur < 0 || !b[cur]; if (!wideRow.hidden) wide.sync();
     info.textContent = ''; const x = b[cur];
-    if (x) info.append(`${cur + 1}：${names[x.t]}　${x.f < 1000 ? Math.round(x.f) + 'Hz' : (x.f / 1000).toFixed(1) + 'kHz'}${x.t === 'hp' || x.t === 'lp' ? '' : `　${x.g > 0 ? '+' : ''}${x.g.toFixed(1)}dB`}　幅 ${x.q.toFixed(2)}`); else info.append('丸をドラッグ。ダブルクリックで入・切、ホイールで幅');
+    if (x) info.append(`${cur + 1}：${names[x.t]}　${x.f < 1000 ? Math.round(x.f) + 'Hz' : (x.f / 1000).toFixed(1) + 'kHz'}${x.t === 'hp' || x.t === 'lp' ? '' : `　${x.g > 0 ? '+' : ''}${x.g.toFixed(1)}dB`}　幅 ${x.q.toFixed(2)}`); else info.append(R.A.phone ? '丸を動かします。2回つづけて押すと入・切' : '丸をドラッグ。ダブルクリックで入・切、ホイールで幅');
   });
-  const info = h('p', { class: 'note' }), near = (e) => { const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = get(), l = b.map((q, i) => [i, Math.hypot(X(q.f) - x, Y(q.t === 'hp' || q.t === 'lp' ? 0 : q.g) - y)]).sort((a, c) => a[1] - c[1])[0]; return l[1] < 18 ? l[0] : -1; };
+  const wide = slider({ label: '効く幅（Q）', min: 0.1, max: 20, step: 0.01, log: true, get: () => get()[cur]?.q ?? 1, set: (v) => { if (cur < 0) return; const b = structuredClone(get()); b[cur].q = v; put(b); draw(); }, done }), wideRow = h('div', { class: 'row eq-q', hidden: true }, h('div', { class: 'row-l' }, h('span', { class: 'row-n' }, '効く幅')), h('div', { class: 'row-c' }, wide));
+  const info = h('p', { class: 'note' }), near = (e) => { const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = get(), l = b.map((q, i) => [i, Math.hypot(X(q.f) - x, Y(q.t === 'hp' || q.t === 'lp' ? 0 : q.g) - y)]).sort((a, c) => a[1] - c[1])[0]; return l[1] < (R.A.phone ? 28 : 18) ? l[0] : -1; };
   el.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     cur = near(e); draw();
@@ -160,7 +163,7 @@ export function eqEditor(R, path, own = null) {
   el.addEventListener('dblclick', (e) => { const i = near(e); if (i < 0) return; const b = structuredClone(get()); b[i].on = !b[i].on; put(b); done(); draw(); });
   el.addEventListener('wheel', (e) => { const i = near(e); if (i < 0) return; e.preventDefault(); cur = i; const b = structuredClone(get()); b[i].q = clamp(b[i].q * Math.exp(-e.deltaY * 0.002), 0.1, 20); put(b); draw(); }, { passive: false });
   new ResizeObserver(draw).observe(el);
-  const box = h('div', { class: 'eqbox' }, el, info);
+  const box = h('div', { class: 'eqbox' }, el, info, wideRow);
   box.sync = draw;
   return box;
 }
@@ -183,7 +186,7 @@ function rampEditor(R) {
     for (const z of l) { g.beginPath(); g.arc(clamp(X(z.s, q), 4, W() - 4), Y(z.v), 5.5, 0, 7); g.fillStyle = '#ffd94a'; g.fill(); g.strokeStyle = '#111'; g.stroke(); }
     const { c } = R, now = srcAt(c, clamp(A.f - c.f, 0, c.n) / exact(A.s.fps)), x = X(now, q); g.strokeStyle = '#ff6a5c'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H()); g.stroke();
   });
-  const at = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, near = (e) => { const [x, y] = at(e), q = span(); return list().findIndex((z) => Math.hypot(clamp(X(z.s, q), 4, W() - 4) - x, Y(z.v) - y) < 12); };
+  const at = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, near = (e) => { const [x, y] = at(e), q = span(); return list().findIndex((z) => Math.hypot(clamp(X(z.s, q), 4, W() - 4) - x, Y(z.v) - y) < (A.phone ? 22 : 12)); };
   const save = (l, label = '速度カーブ') => A.edit(label, (s) => { O.setSpeed(s, A.store.env, [R.id], { ramp: l }); });
   el.addEventListener('pointerdown', (e) => {
     if (e.button) return;
@@ -197,7 +200,7 @@ function rampEditor(R) {
     el.addEventListener('pointerup', () => { el.removeEventListener('pointermove', go); const l = hold; hold = null; frozen = null; tip.textContent = TXT; save(l); }, { once: true });
   });
   el.addEventListener('dblclick', (e) => { const i = near(e), l = list(); if (i > 0 && i < l.length - 1) save(l.filter((_, j) => j !== i), '速度の点を消す'); });
-  const TXT = '線をドラッグして速さを変えます。点はダブルクリックで消えます。', tip = h('p', { class: 'note' }, TXT);
+  const TXT = A.phone ? '線を上下に動かして速さを変えます。点を2回つづけて押すと消えます。' : '線をドラッグして速さを変えます。点はダブルクリックで消えます。', tip = h('p', { class: 'note' }, TXT);
   const pre = [['なし', null], ['だんだん速く', () => [[0, 0.5], [1, 2.5]]], ['だんだん遅く', () => [[0, 2.5], [1, 0.5]]], ['一瞬だけスロー', () => [[0, 1.6], [0.35, 1.6], [0.5, 0.25], [0.65, 1.6], [1, 1.6]]], ['一瞬だけ早送り', () => [[0, 1], [0.3, 1], [0.45, 5], [0.55, 5], [0.7, 1], [1, 1]]], ['ヒーロー登場', () => [[0, 3], [0.38, 3], [0.46, 0.3], [0.62, 0.3], [0.7, 3], [1, 3]]], ['弾丸', () => [[0, 4], [0.3, 4], [0.42, 0.4], [0.85, 0.4], [1, 4]]]];
   const menu = btn('graph', 'えらぶ', () => openMenu(pre.map(([text, fn]) => ({ text, run: () => { const q = span(); save(fn ? fn().map(([k, v]) => ({ s: q[0] + k * (q[1] - q[0]), v })) : null, fn ? `速度カーブ：${text}` : '速度カーブを外す'); } })), menu), { class: 'tiny' });
   new ResizeObserver(draw).observe(el);
@@ -368,7 +371,7 @@ function fontPick(R, path) {
 /** マスクの一覧。fx を渡すと、そのエフェクトだけにかかるマスク */
 function masks(R, list, path, fx) {
   const { A } = R, { c } = R, write = (q) => (fx ? (q.fx.find((e) => e.id === fx).mask ||= []) : q.masks), shape = (sh) => { const id = uid(), g = A.pm?.geo(c)?.box || { w: 1, h: 1 }, k = Math.min(1, g.h / g.w), m = Math.min(1, g.w / g.h); A.tweak('マスクを追加', (q) => { write(q).push({ id, on: true, shape: sh, mode: 'add', x: 0.5, y: 0.5, w: 0.5 * k, h: 0.5 * m, rot: 0, r: 0, f: 20, ex: 0, op: 100, inv: false }); }, { ids: [R.id] }); A.pm.setMode({ id: R.id, mask: id, ...(fx ? { fx } : {}) }); };
-  const row = h('div', { class: 'maskbar' }, h('span', null, fx ? '効果をかける範囲' : 'マスク（見せる範囲）'), iconBtn('maskE', '丸いマスク', () => shape('ellipse'), { class: 'box' }), iconBtn('maskR', '四角いマスク', () => shape('rect'), { class: 'box' }), iconBtn('maskP', 'ペンで描くマスク', () => { A.setTool('p'); A.pm.setMode({ id: R.id, draw: true, ...(fx ? { fx } : {}) }); A.docks?.open('program', { quiet: true }); toast('プレビューの上を順に押して形を作り、最初の点を押すと閉じます。ドラッグで曲線になります。'); }, { class: 'box' }));
+  const row = h('div', { class: 'maskbar' }, h('span', null, fx ? '効果をかける範囲' : 'マスク（見せる範囲）'), iconBtn('maskE', '丸いマスク', () => shape('ellipse'), { class: 'box' }), iconBtn('maskR', '四角いマスク', () => shape('rect'), { class: 'box' }), iconBtn('maskP', 'ペンで描くマスク', () => { A.setTool('p'); A.pm.setMode({ id: R.id, draw: true, ...(fx ? { fx } : {}) }); A.docks?.open('program', { quiet: true }); toast(`プレビューの上を順に押して形を作り、最初の点を押すと閉じます。${A.phone ? '押したまま動かす' : 'ドラッグ'}と曲線になります。`); }, { class: 'box' }));
   R.add(row, null);
   (list || []).forEach((m, i) => {
     const mp = `${path}.${m.id}`, sel = iconBtn('edit', '画面の上で形を直す', () => A.pm.setMode(A.pm.mode?.mask === m.id ? null : { id: R.id, mask: m.id, ...(fx ? { fx } : {}) }), { class: 'mini' });
@@ -387,7 +390,7 @@ export function effects(R, kind, list, { title, of, add }) {
   const { A } = R;
   const plus = btn('plus', '追加', (e) => add(e.currentTarget), { class: 'tiny' });
   R.sec(kind, title, () => {
-    if (!list.length) { R.note(kind === 'fx' ? '「追加」から選ぶか、エフェクトのパネルからドラッグします。' : '「追加」から選びます。', 'dim'); return; }
+    if (!list.length) { R.note(kind === 'fx' && !A.phone ? '「追加」から選ぶか、エフェクトのパネルからドラッグします。' : '「追加」から選びます。', 'dim'); return; }
     list.forEach((e, i) => {
       const def = of(e.type);
       if (!def) { R.note('この版では使えないエフェクトです'); return; }
@@ -419,7 +422,7 @@ export function effects(R, kind, list, { title, of, add }) {
 // ---- パネル本体 ------------------------------------------------------------
 
 export class Inspector {
-  #sig = ''; #rows = []; #wait = 0;
+  #sig = ''; #rows = []; #wait = 0; #only = null;
   constructor(A) {
     this.A = A;
     this.body = h('div', { class: 'scroll props' });
@@ -432,6 +435,8 @@ export class Inspector {
   }
   show() { this.on = true; this.update(); }
   hide() { this.on = false; }
+  /** 出す区分けをしぼる（スマホ用）。null で全部 */
+  only(list) { this.#only = list; this.#sig = ''; this.body.scrollTop = 0; }
 
   /** 作り直しが必要になる変化だけを文字にしたもの */
   #shape() {
@@ -449,26 +454,26 @@ export class Inspector {
     for (const r of this.#rows) r.sync();
   }
   #build() {
-    const { A, body } = this, { store, s } = A, { pick } = store, add = (id, ...secs) => { const R = new Rows(A, id); for (const k of secs) SECTIONS[k](R); body.append(R.el); this.#rows.push(R); return R; };
+    const { A, body } = this, { store, s } = A, { pick } = store, only = this.#only, add = (id, ...secs) => { const R = new Rows(A, id); R.flat = !!only; for (const k of secs) if (!only || only.includes(k)) SECTIONS[k](R); body.append(R.el); this.#rows.push(R); return R; };
     body.textContent = '';
     this.#rows = [];
     if (pick?.kind === 'trans') { this.#trans(pick); return; }
     if (pick?.kind === 'mark') { this.#mark(pick); return; }
     if (pick?.kind === 'gap') { body.append(h('div', { class: 'who' }, h('b', null, 'すき間'), h('span', null, A.tc(pick.e - pick.f))), h('div', { class: 'btns' }, btn('ripple', 'すき間を詰める', () => A.closeGap(), { class: 'go' }))); return; }
-    if (pick?.kind === 'edge') { const c = O.find(s, pick.id)?.c; if (c) { const modes = [['trim', 'この端だけ'], ['ripple', '後ろも一緒に'], ['roll', '切れ目ごと']]; body.append(h('div', { class: 'who' }, h('b', null, pick.side === 'in' ? 'クリップの頭' : 'クリップの終わり'), h('span', null, c.name)), h('p', { class: 'note' }, 'Ctrl＋左右の矢印で1コマずつ、Shift も押すと5コマずつ動きます。'), segment({ label: '動かし方', items: modes.map(([v, n]) => [v, n]), get: () => pick.mode, set: (v) => { store.choose({ ...pick, mode: v }); this.#sig = ''; } }), h('div', { class: 'btns' }, [-5, -1, 1, 5].map((d) => btn(null, d > 0 ? `+${d}` : String(d), () => A.trimBy(d), { class: 'tiny' }))), h('div', { class: 'btns' }, btn('trans', 'ここにトランジション', () => A.addTrans(), { class: 'tiny' }))); } return; }
+    if (pick?.kind === 'edge') { const c = O.find(s, pick.id)?.c; if (c) { const modes = [['trim', 'この端だけ'], ['ripple', '後ろも一緒に'], ['roll', '切れ目ごと']]; body.append(...[h('div', { class: 'who' }, h('b', null, pick.side === 'in' ? 'クリップの頭' : 'クリップの終わり'), h('span', null, c.name)), !A.phone && h('p', { class: 'note' }, 'Ctrl＋左右の矢印で1コマずつ、Shift も押すと5コマずつ動きます。'), segment({ label: '動かし方', items: modes.map(([v, n]) => [v, n]), get: () => pick.mode, set: (v) => { store.choose({ ...pick, mode: v }); this.#sig = ''; } }), h('div', { class: 'btns' }, [-5, -1, 1, 5].map((d) => btn(null, d > 0 ? `+${d}` : String(d), () => A.trimBy(d), { class: 'tiny' }))), h('div', { class: 'btns' }, btn('trans', 'ここにトランジション', () => A.addTrans(), { class: 'tiny' }))].filter(Boolean)); } return; }
     const list = store.clips;
-    if (!list.length) { add(null, 'seq'); body.append(h('p', { class: 'note dim' }, 'クリップを選ぶと、ここに位置・大きさ・エフェクトなどの設定が出ます。')); return; }
+    if (!list.length || only?.includes('seq')) { add(null, 'seq'); if (!only) body.append(h('p', { class: 'note dim' }, 'クリップを選ぶと、ここに位置・大きさ・エフェクトなどの設定が出ます。')); return; }
     const v = list.find((c) => isVisual(c)), a = list.find((c) => c.kind === 'audio'), cap = !v && !a && list.find((c) => c.kind === 'cap'), m = v || a || cap;
     const info = m.media && store.medias.get(m.media), q = m.seq && seqOf(A.p, m.seq), label = h('button', { type: 'button', class: 'dot', style: { background: colorOf(m) }, 'aria-label': 'ラベルの色', 'data-tip': 'ラベルの色', onclick: (e) => openMenu(LABELS.map(([x, n]) => ({ text: n, color: x || '#555', run: () => A.setLabel(x) })), e.currentTarget) });
-    body.append(h('div', { class: 'who' }, label, h('b', { ondblclick: () => A.rename(m.id) }, list.length > (a && v && a.link === v.link ? 2 : 1) ? `${list.length}個のクリップ` : m.name || KIND_NAME[m.kind]), h('span', null, info ? (info.kind === 'audio' ? '音声' : `${info.w}×${info.h}`) + (info.kind === 'video' ? `・${Math.round(info.fps * 100) / 100}コマ` : '') : q ? `${q.w}×${q.h}` : KIND_NAME[m.kind])));
+    if (!only) body.append(h('div', { class: 'who' }, label, h('b', { ondblclick: () => A.rename(m.id) }, list.length > (a && v && a.link === v.link ? 2 : 1) ? `${list.length}個のクリップ` : m.name || KIND_NAME[m.kind]), h('span', null, info ? (info.kind === 'audio' ? '音声' : `${info.w}×${info.h}`) + (info.kind === 'video' ? `・${Math.round(info.fps * 100) / 100}コマ` : '') : q ? `${q.w}×${q.h}` : KIND_NAME[m.kind])));
     if (m.media && store.missing.has(m.media)) body.append(h('div', { class: 'warn' }, h('p', null, 'この素材のファイルが見つかりません。'), btn('link', 'ファイルを選び直す', () => A.emit('relink', m.media), { class: 'go tiny' })));
     if (cap) { body.append(h('div', { class: 'btns' }, btn('cc', '字幕パネルで編集する', () => { A.emit('open', 'caps'); A.emit('caption', cap.id); }, { class: 'go' }))); return; }
     if (v) {
       const mid = v.kind === 'text' ? ['text'] : v.kind === 'shape' ? ['shape'] : v.kind === 'color' ? ['color'] : [], time = ['video', 'seq'].includes(v.kind) ? ['speed'] : [];
       const R = add(v.id, ...mid, ...(v.kind === 'adjust' ? ['opacity', 'fx'] : ['motion', 'opacity', 'fx', 'crop', 'move', ...time]));
-      if (v.kind === 'text') R.el.querySelector('[data-sec=text] .sec-b').append(styleStrip(A, R));
+      if (v.kind === 'text') R.el.querySelector('[data-sec=text] .sec-b')?.append(styleStrip(A, R));
     }
-    if (a) { if (v) body.append(h('p', { class: 'split-t' }, svg('volume'), '音声')); add(a.id, 'sound', 'afx', ...(v && ['video', 'seq'].includes(v.kind) ? [] : ['speed'])); }
+    if (a) { if (v && !only) body.append(h('p', { class: 'split-t' }, svg('volume'), '音声')); add(a.id, 'sound', 'afx', ...(v && ['video', 'seq'].includes(v.kind) ? [] : ['speed'])); }
   }
 
   #trans({ id, side }) {
@@ -487,7 +492,7 @@ export class Inspector {
         R.line(p.name, p.type === 'num' ? [slider({ ...o, min: p.min, max: p.max, step: p.step, zero: p.min < 0 ? 0 : undefined }), numField({ ...o, min: p.min, max: p.max, step: p.step, unit: p.unit, speed: Math.max(p.step, (p.max - p.min) / 400) })] : p.type === 'color' ? colorField(o) : p.type === 'bool' ? check(o) : p.type === 'choice' ? select({ ...o, items: p.items.map((n, i) => [i, n]) }) : [0, 1].flatMap((i) => [h('small', { class: 'ax' }, 'XY'[i]), numField({ label: `${p.name} ${'XY'[i]}`, get: () => g()[i], set: (v) => { const q = [...g()]; q[i] = v; put(q); }, done: R.done, unit: '%', step: 0.1, speed: 0.3 })]), { cls: p.type === 'num' ? 'slide' : p.type === 'choice' ? 'wide' : p.type === 'pt' ? 'two' : '' });
       }
     });
-    body.append(h('div', { class: 'btns' }, btn('play', '見てみる', () => { const q = O.transSpan(O.find(A.s, id).t, O.find(A.s, id).c, side), m = A.sec(0.5); A.player.preview(Math.max(0, q.f0 - m), Math.min(lengthOf(A.s), q.f1 + m), q.f0); }, { class: 'tiny' }), btn('check', '「いつもの」にする', () => { if (snd) A.store.pref('transA', cur().type); else A.store.pref('transV', cur().type); A.store.pref('transN', Math.round((cur().n / exact(A.s.fps)) * 100) / 100); toast('次からこの種類と長さで追加します（Ctrl+D）。'); }, { class: 'tiny' }), btn('copy', 'すべての切れ目につける', () => { const t = structuredClone(cur()); A.edit('すべての切れ目に', (q) => { const tr = O.find(q, id).t; for (const c of tr.clips) if (O.prevOf(tr, c)) O.setTrans(q, c.id, 'ti', structuredClone({ ...t, al: 0.5 })); }); }, { class: 'tiny' }), btn('trash', '消す', () => A.del(), { class: 'tiny danger' })));
+    body.append(h('div', { class: 'btns' }, btn('play', '見てみる', () => { const q = O.transSpan(O.find(A.s, id).t, O.find(A.s, id).c, side), m = A.sec(0.5); A.player.preview(Math.max(0, q.f0 - m), Math.min(lengthOf(A.s), q.f1 + m), q.f0); }, { class: 'tiny' }), btn('check', '「いつもの」にする', () => { if (snd) A.store.pref('transA', cur().type); else A.store.pref('transV', cur().type); A.store.pref('transN', Math.round((cur().n / exact(A.s.fps)) * 100) / 100); toast(`次からこの種類と長さで追加します${A.phone ? '' : '（Ctrl+D）'}。`); }, { class: 'tiny' }), btn('copy', 'すべての切れ目につける', () => { const t = structuredClone(cur()); A.edit('すべての切れ目に', (q) => { const tr = O.find(q, id).t; for (const c of tr.clips) if (O.prevOf(tr, c)) O.setTrans(q, c.id, 'ti', structuredClone({ ...t, al: 0.5 })); }); }, { class: 'tiny' }), btn('trash', '消す', () => A.del(), { class: 'tiny danger' })));
   }
   #mark({ id }) {
     const { A, body } = this, m = () => A.s.marks.find((x) => x.id === id), edit = (label, fn, tag) => { const p = A.store.pick; A.edit(label, (q) => { const x = q.marks.find((y) => y.id === id); if (x) fn(x); }, { tag }); A.store.pick = p; }, R = new Rows(A, null);
