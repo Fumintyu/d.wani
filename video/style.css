@@ -730,7 +730,7 @@ dialog:focus { outline: none; }
 .ex-pic { max-width: 210px; max-height: 132px; border-radius: 6px; background: #000; }
 .ex-sum { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; align-content: center; }
 .ex-sum dt { color: var(--dim); }
-.ex-sum dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ex-sum dd { word-break: keep-all; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ex-more .fr-n { flex-basis: 116px; }
 .ex-hints { display: grid; gap: 4px; margin-top: 8px; }
 .ex-hints .note { color: #ffd08a; }
@@ -743,6 +743,27 @@ dialog:focus { outline: none; }
 .ex-num { display: flex; justify-content: space-between; margin-top: 7px; font-size: 13px; }
 .ex-num b { font-variant-numeric: tabular-nums; }
 .ex-info { text-align: center; }
+.dialog-row .fl, .dialog-row .fl2 { margin-right: auto; }
+.dialog-row .fl:has(+ .fl2) { margin-right: 8px; }
+.ex-many.hey { animation: hey .9s ease-out; }
+@keyframes hey { 0% { background: #ffd94a; color: #1a1c1b; } 100% { background: transparent; } }
+.btn.ex-many { background: none; color: var(--eye); box-shadow: inset 0 0 0 1px #6d6230; }
+.exq { display: grid; gap: 4px; max-height: min(330px, 40vh); overflow: auto; margin: 10px 0; }
+.exq:empty { display: none; }
+.exq-r { display: flex; align-items: center; gap: 9px; padding: 7px 8px 7px 11px; border-radius: 8px; background: #262a29; }
+.exq-r.slim { padding: 5px 11px; }
+.exq-r.now { background: #4a4220; }
+.exq-r[aria-current=true] { box-shadow: inset 0 0 0 1.5px var(--eye); }
+.exq-i { flex: none; width: 16px; color: var(--dim); text-align: center; font-variant-numeric: tabular-nums; }
+.exq-t { flex: 1; min-width: 0; }
+.exq-t b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.exq-t small { display: block; color: var(--sub); }
+.exq-t .exq-e { color: #ffab9f; }
+.exq-p { flex: none; display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.exq-p.ok, .exq-r.ok .exq-p { color: #6fd59b; }
+.exq-r.no .exq-p { color: #ffab9f; }
+.exq-d { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--sub); }
+.exq-d span:nth-child(2) { flex: 1; min-width: 0; }
 
 /* ---- 録音・録画 ---- */
 

@@ -52,10 +52,13 @@ export function toast(text, { bad = false, action = null, ms = bad ? 9000 : acti
 export function openDialog(content, { title, className = '', onclose, locked = false } = {}) {
   const d = h('dialog', { class: 'dialog ' + className, 'aria-label': title });
   d.append(...[content].flat().filter(Boolean));
-  d.addEventListener('cancel', (e) => { if (d.locked) e.preventDefault(); });
+  // guard … 閉じようとしたときに呼ぶもの。保存していないものがあるときなど、聞いてから閉じるため
+  const leave = () => { if (d.locked) return; if (d.guard) d.guard(); else d.close(); };
+  d.addEventListener('cancel', (e) => { if (e.target !== d) return; e.preventDefault(); leave(); });
   let down = null;
   d.addEventListener('pointerdown', (e) => { down = e.target; });
-  d.addEventListener('click', (e) => { if (e.target === d && down === d && !d.locked) d.close(); });
+  d.addEventListener('click', (e) => { if (e.target === d && down === d) leave(); });
+  d.leave = leave;
   d.addEventListener('close', () => { const box = $('#toasts'); if (d.contains(box)) document.body.append(box); d.remove(); onclose?.(); });
   d.locked = locked;
   document.body.append(d);

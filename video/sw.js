@@ -5,9 +5,9 @@ const CACHE = 'wanicut-2';
 const CORE = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'vendor/mediabunny.min.mjs',
   ...['actions', 'analyze', 'anim', 'app', 'audio', 'auto', 'auto-pic', 'bin', 'cams', 'caps', 'chapters', 'cmds', 'color', 'cutview', 'desk', 'dialogs', 'dock', 'dsp',
-    'export-ui', 'exporter', 'files', 'flow', 'fonts', 'fx', 'gif', 'gpu', 'grade', 'home', 'icons', 'job', 'keys', 'lane', 'legacy', 'library', 'lists',
+    'export-job', 'export-ui', 'exporter', 'files', 'flow', 'fonts', 'fx', 'gif', 'gpu', 'grade', 'home', 'icons', 'job', 'keys', 'lane', 'legacy', 'library', 'lists',
     'main', 'match', 'media', 'meters', 'mixer', 'mobile', 'model', 'monitor', 'motion', 'multi', 'ops', 'pack', 'player', 'presets', 'probe', 'program',
-    'props', 'proxy', 'quick', 'rec', 'render', 'ride', 'samples', 'scene', 'scopes', 'shape', 'source', 'speech', 'stab', 'storage', 'store', 'subs',
+    'props', 'proxy', 'queue', 'quick', 'rec', 'render', 'ride', 'samples', 'scene', 'scopes', 'shape', 'source', 'speech', 'stab', 'storage', 'store', 'subs',
     'text', 'time', 'timeline', 'touch', 'trans', 'ui', 'util', 'wheels', 'xml'].map((n) => `js/${n}.js`),
 ];
 
