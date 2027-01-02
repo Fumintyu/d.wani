@@ -7,7 +7,7 @@ import { lengthOf } from './model.js';
 import { Renderer } from './render.js';
 import { gather, needed, sourceTime } from './scene.js';
 import { exact } from './time.js';
-import { clamp, Emitter, rafOnce, sleep } from './util.js';
+import { clamp, Emitter, makeCanvas, rafOnce, sleep } from './util.js';
 
 const BLOCK = 2400; // 音は0.05秒ずつ作る
 const LEAD = 0.42; // 何秒先の音まで作っておくか。短いほど、再生中の調整がすぐ聞こえる
@@ -392,6 +392,18 @@ export class Player extends Emitter {
     this.renderer.rest = this.playing ? null : this.rest;
     this.renderer.draw(p, s, at, (q) => this.#image(q, lap), { high: !this.playing, alpha: this.showAlpha, tap: this.tap });
     this.emit('paint');
+  }
+
+  /** いま見えている絵を写しとる。plain を true にすると、カラー調整をかける前の絵 */
+  snap(w, h, plain = false) {
+    if (this.#asleep || !this.src.s) return null;
+    const c = makeCanvas(w, h), r = this.renderer, was = r.plain, tap = this.tap;
+    this.tap = null; r.plain = was || plain;
+    this.#paint(this.shown);
+    c.getContext('2d', { willReadFrequently: true }).drawImage(this.canvas, 0, 0, w, h);
+    r.plain = was; this.tap = tap;
+    if (plain && !was) this.#paint(this.shown);
+    return c;
   }
 
   #image(q, lap) {

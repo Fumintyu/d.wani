@@ -44,7 +44,7 @@ export class Gpu {
   #pool = new Map(); // 'w×h' → 空いている描きこみ先
   #live = new Set();
   #tick = 0;
-  #pbo = [];
+  #reads = 0; #epoch = 0;
 
   constructor(canvas = document.createElement('canvas'), alpha = false) {
     this.canvas = canvas;
@@ -60,7 +60,7 @@ export class Gpu {
     this.#progs.clear();
     this.#pool.clear();
     this.#live.clear();
-    this.#pbo = [];
+    this.#reads = 0; this.#epoch++;
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     gl.getExtension('OES_texture_float_linear');
     this.max = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -275,28 +275,27 @@ export class Gpu {
   /** 止まらずに読み戻す。数コマ遅れて done(画素, 幅, 高さ) を呼ぶ（スコープ用） */
   readLater(t, done) {
     const { gl } = this;
-    if (this.#pbo.filter((x) => x.busy).length > 2) return false;
-    const b = this.target(t.w, t.h, 'byte'), size = t.w * t.h * 4;
+    if (this.#reads > 2) return false;
+    const b = this.target(t.w, t.h, 'byte'), { w, h } = t, size = w * h * 4, buf = gl.createBuffer(), epoch = this.#epoch;
     this.draw('copy', 'void main(){ o = clamp(texture(tex, uv), 0., 1.); }', { tex: t }, b);
-    let s = this.#pbo.find((x) => !x.busy && x.size === size);
-    if (!s) { s = { buf: gl.createBuffer(), size }; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ); this.#pbo = [...this.#pbo.filter((x) => x.busy), s]; }
-    s.busy = true;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.buf);
-    gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this.free(b);
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), { w, h } = t;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
+    this.#reads++;
     const poll = () => {
-      if (!this.ok) { s.busy = false; return; }
-      const r = gl.clientWaitSync(sync, 0, 0);
-      if (r === gl.TIMEOUT_EXPIRED) { setTimeout(poll, 4); return; }
-      gl.deleteSync(sync);
+      if (!this.ok || epoch !== this.#epoch) return;
+      if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) { setTimeout(poll, 4); return; }
       const out = new Uint8ClampedArray(size);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.buf);
+      gl.deleteSync(sync);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      s.busy = false;
+      gl.deleteBuffer(buf);
+      this.#reads--;
       done(out, w, h);
     };
     setTimeout(poll, 4);

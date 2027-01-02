@@ -75,7 +75,7 @@ export function createSeq({ name = 'シーケンス 1', w = 1920, h = 1080, fps 
 
 export function createProject(props) {
   const now = Date.now(), seq = createSeq(props);
-  return { v: VERSION, id: uid(), name: '', assets: [], bins: [], seqs: [seq], cur: seq.id, luts: [], createdAt: now, updatedAt: now };
+  return { v: VERSION, id: uid(), name: '', assets: [], bins: [], seqs: [seq], cur: seq.id, luts: [], fonts: [], createdAt: now, updatedAt: now };
 }
 export const seqOf = (p, id = p.cur) => p.seqs.find((s) => s.id === id) || null;
 

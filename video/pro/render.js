@@ -57,6 +57,7 @@ export class Renderer {
   #g; #grade; #tex = new Map(); #paths = new Map(); #canvases = new Map(); #tick = 0;
   rest = null; // この id の部品は、出てくる動きの途中でも完成した形で描く（止めて調整しているとき用）
   stale = false; // まだ用意できていない素材があった
+  plain = false; // カラー調整をかけずに描く（前と後を見比べるとき用）
 
   /** clear を true にすると、透明なところを透明なまま書き出せる */
   constructor(canvas, { clear = false } = {}) {
@@ -225,7 +226,7 @@ export class Renderer {
   // ---- エフェクト・マスク ----
 
   #effects(x, s, raw, c, f, l, m) {
-    const fx = (c.fx || []).filter((e) => e.on !== false && fxOf(e.type) && !fxOf(e.type).time), inside = fx.filter((e) => !fxOf(e.type).after && fxOf(e.type).stage !== 'mask'), outside = fx.filter((e) => fxOf(e.type).after), shape = fx.filter((e) => fxOf(e.type).stage === 'mask');
+    const fx = (c.fx || []).filter((e) => e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).time), inside = fx.filter((e) => !fxOf(e.type).after && fxOf(e.type).stage !== 'mask'), outside = fx.filter((e) => fxOf(e.type).after), shape = fx.filter((e) => fxOf(e.type).stage === 'mask');
     for (const e of inside) l = this.#fx(x, s, raw, c, f, l, e);
     if (m?.b > 0.004) { const r = m.b * 90 * l.U; l = this.#pad(l, l.solid ? 0 : m.b * 130); const t = blur(this.#g, l.t, r); this.#drop(l); l = { ...l, t, own: true }; }
     for (const e of shape) l = this.#fx(x, s, raw, c, f, l, e);
@@ -300,7 +301,7 @@ export class Renderer {
     if (!on || op <= 0) return acc;
     const g = this.#g, base = { t: acc, own: false, w: acc.w, h: acc.h, box: [0, 0, 1, 1], bw: s.w, bh: s.h, U: (acc.w / s.w) * baseOf(s), solid: true, cropped: true };
     let l = base;
-    for (const e of c.fx) if (e.on !== false && fxOf(e.type) && !fxOf(e.type).time) l = this.#fx(x, s, raw, c, f, l, e);
+    for (const e of c.fx) if (e.on !== false && !(this.plain && e.type === 'color') && fxOf(e.type) && !fxOf(e.type).time) l = this.#fx(x, s, raw, c, f, l, e);
     if (l === base) return acc;
     const blend = MODES.indexOf(c.blend || 'normal');
     let top = l.t, out;

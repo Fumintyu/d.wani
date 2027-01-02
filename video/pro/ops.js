@@ -584,6 +584,31 @@ export function pasteAttrs(s, src, ids, which) {
   }
 }
 
+// ---- コマ数の変更 ----------------------------------------------------------
+
+/** 1秒のコマ数を変える。見た目の時間が変わらないように、置き場所・長さ・キーフレームを換算する */
+export function changeFps(s, fps) {
+  const r = exact(fps) / exact(s.fps), R = (v) => Math.round(v * r);
+  if (r === 1) return false;
+  for (const t of s.tracks) {
+    for (const c of t.clips) {
+      const end = R(c.f + c.n);
+      c.f = R(c.f); c.n = Math.max(1, end - c.f); c.z = R(c.z);
+      for (const k of ['fi', 'fo']) if (c[k]) c[k] = R(c[k]);
+      for (const k of ['ti', 'to', 'ai', 'ao']) if (c[k]) c[k].n = Math.max(1, R(c[k].n));
+      for (const keys of Object.values(c.k)) { for (const x of keys) x.t = R(x.t); for (let i = keys.length - 1; i > 0; i--) if (keys[i].t <= keys[i - 1].t) keys.splice(i, 1); }
+    }
+    t.clips.sort((a, b) => a.f - b.f);
+    for (let i = t.clips.length - 1; i > 0; i--) { const a = t.clips[i - 1], b = t.clips[i]; if (a.f >= b.f) t.clips.splice(i, 1); else if (endOf(a) > b.f) a.n = b.f - a.f; }
+  }
+  for (const m of s.marks) { m.f = R(m.f); m.n = R(m.n); }
+  if (s.in !== null) s.in = R(s.in);
+  if (s.out !== null) s.out = Math.max(R(s.out), (s.in ?? 0) + 1);
+  s.fps = fps;
+  s.fixed = true;
+  return true;
+}
+
 // ---- 入れ子 ----------------------------------------------------------------
 
 /** 選んだクリップを新しいシーケンスにまとめ、1つのクリップに置きかえる */
