@@ -45,7 +45,7 @@ export function upgrade(old, info = () => null) {
   const lap = clips.map((c, i) => (i < clips.length - 1 && c.trans && c.trans.type && c.trans.type !== 'none' ? Math.min(Math.round(c.trans.dur * F), len[i] >> 1, len[i + 1] >> 1) : 0));
   let f = 0;
   clips.forEach((c, i) => {
-    const size = info(c.media), still = c.kind === 'image' || c.kind === 'color', before = i ? lap[i - 1] : 0, head = before - (before >> 1), tail = lap[i] >> 1;
+    const still = c.kind === 'image' || c.kind === 'color', before = i ? lap[i - 1] : 0, head = before - (before >> 1), tail = lap[i] >> 1;
     const m = Math.max(1, len[i] - head - tail), start = f + head, sp = c.speed || 1;
     f += len[i] - lap[i];
     const o = {

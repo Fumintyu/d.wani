@@ -2,7 +2,6 @@
 // 画面にも素材にも触らないので、これだけで試せる
 
 import { FFT } from './dsp.js';
-import { clamp } from './util.js';
 
 /** 拍が見つからない曲のための、等間隔の区切り */
 export const grid = (sec, step = 0.5) => Array.from({ length: Math.max(0, Math.floor((sec - 0.1) / step)) }, (_, i) => 0.1 + i * step);

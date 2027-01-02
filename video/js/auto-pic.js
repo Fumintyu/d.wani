@@ -9,7 +9,7 @@ import * as O from './ops.js';
 import { apply, fitted, matrixOf, stateAt } from './scene.js';
 import { packPath, stabAt, stabPoint } from './stab.js';
 import { prefs } from './store.js';
-import { exact, nearFrame } from './time.js';
+import { exact } from './time.js';
 import { segment, select, toast } from './ui.js';
 import { clamp, h, makeCanvas, uid } from './util.js';
 

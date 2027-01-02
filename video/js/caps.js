@@ -233,7 +233,7 @@ export class CaptionPanel {
     ];
   }
   #menu() {
-    const { A } = this, t = this.track, any = !!t?.clips.length;
+    const { A } = this, t = this.track, any = !!t?.clips.length, empty = t?.clips.filter((c) => !c.s.trim()).length || 0;
     return [
       { text: '文章で切る（いらない文を選んで、映像ごと切る）', icon: 'scissors', on: any, check: this.cutOn, run: () => this.cutting() }, null,
       { text: '文章をまとめて入れる…', icon: 'text', run: () => this.paste() }, { text: '言葉をまとめて置きかえる…', icon: 'search', on: any, run: () => this.replace() }, null,
@@ -243,6 +243,7 @@ export class CaptionPanel {
       { text: 'この字幕トラックを写して足す', icon: 'dup', on: any, run: () => { A.edit('字幕トラックを複製', (q) => { const a = q.tracks.find((x) => x.id === t.id), b = O.addTrack(q, 'c'); b.st = structuredClone(a.st); b.clips = a.clips.map((c) => ({ ...structuredClone(c), id: uid() })); a.off = true; this.tid = b.id; }); this.update(); } },
       { text: t?.off ? 'この字幕を表示する' : 'この字幕を隠す', icon: 'eye', on: !!t, run: () => A.edit('字幕の表示', (q) => { const x = q.tracks.find((y) => y.id === t.id); x.off = !x.off; }) }, null,
       { text: '間をなくす（次の字幕までのばす）', on: any, run: () => A.edit('字幕の間をなくす', (q) => { const x = q.tracks.find((y) => y.id === t.id), m = nearFrame(1.2, q.fps); x.clips.forEach((c, i) => { const n = x.clips[i + 1]; if (n && n.f - O.endOf(c) <= m) c.n = n.f - c.f; }); }) },
+      { text: `空の枠を消す${empty ? `（${empty}個）` : ''}`, on: empty > 0, run: () => A.edit('空の枠を消す', (q) => { const x = q.tracks.find((y) => y.id === t.id); x.clips = x.clips.filter((c) => c.s.trim()); }) },
       { text: '全部を文字クリップに変える', on: any, run: () => this.toText(t.clips.map((c) => c.id)) },
       { text: 'この字幕を全部消す', icon: 'trash', danger: true, on: any, run: () => ask({ title: '字幕を全部消しますか？', text: `${t.clips.length}個の字幕が消えます。`, ok: '消す', danger: true }).then((y) => y && A.edit('字幕を全部消す', (q) => { q.tracks.find((x) => x.id === t.id).clips = []; })) },
     ];

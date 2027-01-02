@@ -3,7 +3,7 @@
 
 import { beatsOf, Differ, cutsOf, guessLevel, matchOf, offsetOf, onsets, quiet, shapeOf, spoken, thin } from './analyze.js';
 import { reframe, stabilize, track } from './auto-pic.js';
-import { mono } from './audio.js';
+import { mono, openSound } from './audio.js';
 import { board, heard, Job, knob, line, looks } from './job.js';
 import { CAP_STYLE, isVisual, lengthOf, newClip, seqOf, srcAt } from './model.js';
 import * as O from './ops.js';
@@ -298,7 +298,7 @@ async function duck(A) {
 // ---- 字幕の枠 --------------------------------------------------------------
 
 async function caps(A) {
-  const { s } = A, fps = exact(s.fps), ts = soundTracks(A);
+  const { s } = A, ts = soundTracks(A);
   if (!ts.length) { toast('音の入ったクリップがありません。'); return; }
   const o = { max: 5, gap: 0.45 }, job = new Job(A, '話している所に字幕の枠を作る', { onclose: () => A.player.pause() }), old = O.tracksOf(s, 'c').find((t) => t.clips.length && !t.lock), hear = canHear();
   keep('caps', o);
@@ -313,7 +313,7 @@ async function caps(A) {
       let t = q.tracks.find((x) => x.id === old?.id) || O.tracksOf(q, 'c').find((x) => !x.lock && !x.clips.length);
       if (!t) { t = O.addTrack(q, 'c'); t.st ||= structuredClone(CAP_STYLE); }
       if (clear) t.clips = [];
-      const made = list.map((x, i) => newClip('cap', { s: text?.[i] || '', f: x.a, n: x.b - x.a })).filter((c, i) => (!text || text[i]) && !t.clips.some((y) => y.f < O.endOf(c) && O.endOf(y) > c.f));
+      const made = list.map((x, i) => newClip('cap', { s: text?.[i] || '', f: x.a, n: x.b - x.a })).filter((c) => !t.clips.some((y) => y.f < O.endOf(c) && O.endOf(y) > c.f));
       O.place(q, made.map((c) => ({ c, t })), 'over'); first = made[0]?.id;
       return made.length > 0;
     });
@@ -337,7 +337,7 @@ async function caps(A) {
         job.close();
         const n = text.filter(Boolean).length;
         if (!n) { toast('言葉を聞き取れませんでした。', { bad: true }); return; }
-        put(text); undoable(A, `${n}個の字幕に文字を入れました。聞きまちがいがないか、確かめてください。`);
+        put(text); undoable(A, `${n}個の字幕に文字を入れました。${n < text.length ? `聞き取れなかった${text.length - n}個は、空の枠にしてあります。` : '聞きまちがいがないか、確かめてください。'}`);
       })();
       return false;
     }, { icon: 'cc' }));
@@ -384,7 +384,7 @@ export async function alignBySound(A, units, base, tick) {
   for (const [u, r] of best) { // 近いほうから順に、細かく合わせながら、基準からのずれに直す
     if (!r.via) continue;
     await tick(0.97);
-    if (r.on) r.off = await fine(A, r.via, u, r.off).catch(() => r.off);
+    if (r.on) r.off = await fine(A, r.via, u, r.off).catch((e) => { console.warn(e); return r.off; });
     r.off += best.get(r.via).off;
   }
   await tick(1);

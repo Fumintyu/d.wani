@@ -346,7 +346,7 @@ export class Renderer {
   // ---- 字幕 ----
 
   #captions(x, s, f, acc) {
-    const g = this.#g, base = baseOf(s), k = acc.w / s.w;
+    const base = baseOf(s), k = acc.w / s.w;
     for (const { t, c } of captionsAt(s, f)) {
       if (!c.s.trim()) continue;
       const q = textSprite({ ...t.st, s: c.s, ...c.st }, frameOf(s), base * k), tex = this.#upload('cap:' + c.id, { img: q.canvas, key: q }), W = q.w + q.pad * 2, H = q.h + q.pad * 2;

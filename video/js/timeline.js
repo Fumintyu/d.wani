@@ -253,7 +253,7 @@ export class Timeline {
   }
 
   _clip(c, r, k, W) {
-    const { A, s } = this, x0 = this.X(k.f), x1 = this.X(O.endOf(k)), w = Math.max(1, x1 - x0), y = r.y + 1, H = r.h - 3, sel = A.sel.has(k.id), base = colorOf(k), m = k.media && A.store.medias.get(k.media), gone = (k.media && !m && A.store.missing.has(k.media)) || (k.seq && !seqOf(A.p, k.seq));
+    const { A } = this, x0 = this.X(k.f), x1 = this.X(O.endOf(k)), w = Math.max(1, x1 - x0), y = r.y + 1, H = r.h - 3, sel = A.sel.has(k.id), base = colorOf(k), m = k.media && A.store.medias.get(k.media), gone = (k.media && !m && A.store.missing.has(k.media)) || (k.seq && !seqOf(A.p, k.seq));
     const vx0 = Math.max(x0, -4), vx1 = Math.min(x1, W + 4), rad = Math.min(4, w / 2);
     c.save();
     c.globalAlpha = k.off || r.t.off ? 0.45 : 1;
@@ -346,7 +346,7 @@ export class Timeline {
 
   _fades(c, r, k, x0, x1, y, H, sel) {
     const show = sel || this.hover?.c?.id === k.id;
-    for (const [side, n, x, d] of [['fi', k.fi, x0, 1], ['fo', k.fo, x1, -1]]) {
+    for (const [n, x, d] of [[k.fi, x0, 1], [k.fo, x1, -1]]) {
       const px = x + d * n * this.z;
       if (n > 0) { c.fillStyle = 'rgba(0,0,0,.42)'; c.beginPath(); c.moveTo(x, y); c.lineTo(px, y); c.lineTo(x, y + H); c.closePath(); c.fill(); c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1; c.beginPath(); c.moveTo(px, y); c.lineTo(x, y + H); c.stroke(); }
       if (show) { c.fillStyle = '#fff'; c.strokeStyle = '#111'; c.lineWidth = 1; c.beginPath(); c.arc(px + (n > 0 ? 0 : d * 5), y + 4, 3.6, 0, 7); c.fill(); c.stroke(); }
@@ -543,7 +543,7 @@ export class Timeline {
   _rulerDown(e) {
     if (e.button === 1) { this._pan(e, this._ru.parentNode); return; }
     if (e.button || !this.s) return;
-    const { A, s } = this, box = this._ru.parentNode, [px, py] = this.pos(e), f = this.F(px), y = e.clientY - box.getBoundingClientRect().top, m = y > 11 && this._markAt(f);
+    const { A, s } = this, box = this._ru.parentNode, [px] = this.pos(e), f = this.F(px), y = e.clientY - box.getBoundingClientRect().top, m = y > 11 && this._markAt(f);
     A.setFocus('timeline');
     box.setPointerCapture(e.pointerId);
     const edge = y > 16 && !m ? ['in', 'out'].find((k) => s[k] !== null && Math.abs(this.X(s[k]) - px) < 7) : null, list = this._snaps(new Set(), { head: !m && !edge ? false : true });
@@ -670,7 +670,7 @@ export class Timeline {
       return;
     }
     if (d.mode === 'move') {
-      const ids = [...A.sel], clips = ids.map((id) => O.find(s, id)?.c).filter(Boolean), g = (d.g = store.begin('移動')), pts = clips.flatMap((c) => [c.f, O.endOf(c)]), row0 = this.rows.findIndex((r) => r.t.id === q.t.id);
+      const ids = [...A.sel], clips = ids.map((id) => O.find(s, id)?.c).filter(Boolean), g = (d.g = store.begin('移動')), pts = clips.flatMap((c) => [c.f, O.endOf(c)]);
       let list = this._snaps(new Set(ids));
       const all = this._snaps();
       live((e) => {
