@@ -138,14 +138,14 @@ export function heal(s, pairs) {
 /** 切れ目の一覧。on(前, 後ろ) が真のものだけ */
 export const cutsIn = (s, on = () => true) => s.tracks.filter((t) => !t.lock).flatMap((t) => t.clips.slice(1).map((b, i) => [t.clips[i], b]).filter(([a, b]) => endOf(a) === b.f && on(a, b)));
 
-/** トラックの f0〜f1 を空ける。またがっているものは切り詰める。keep に入れた id には触らない */
-export function clear(s, t, f0, f1, keep = new Set()) {
+/** トラックの f0〜f1 を空ける。またがっているものは切り詰める。keep に入れた id には触らない。was … 2つに分かれたとき、後ろ側がもともと入っていた組 */
+export function clear(s, t, f0, f1, keep = new Set(), was = new Map()) {
   if (f1 <= f0) return;
   const out = [];
   for (const c of t.clips) {
     const e = endOf(c);
     if (keep.has(c.id) || e <= f0 || c.f >= f1) { out.push(c); continue; }
-    if (c.f < f0 && e > f1) { const r = cutClip(c, s, f1); r.link = null; c.n = f0 - c.f; if ('to' in c) c.to = null; out.push(c, r); continue; }
+    if (c.f < f0 && e > f1) { const r = cutClip(c, s, f1); was.set(r, was.get(c) || c.link); r.link = null; c.n = f0 - c.f; if ('to' in c) c.to = null; out.push(c, r); continue; }
     if (c.f < f0) { c.n = f0 - c.f; if ('to' in c) c.to = null; out.push(c); } else if (e > f1) { trimHead(c, s, f1 - c.f); c.ti = null; out.push(c); }
   }
   t.clips = out;
@@ -277,10 +277,13 @@ export const dropEmptyTracks = (s) => { for (const t of [...s.tracks]) if (!t.cl
 
 const free = (t, f0, f1, skip = new Set()) => !t.clips.some((c) => !skip.has(c.id) && c.f < f1 && endOf(c) > f0);
 
+/** これから一緒に置くもの（plan = [{ c, t }]）と、トラック t の f0〜f1 で重なるか */
+const taken = (plan, t, f0, f1) => plan.some((x) => x.t === t && x.c.f < f1 && endOf(x.c) > f0);
+
 /** f0〜f1 が空いているトラックを、from 番目から順に探す（なければ作る） */
-export function freeTrack(s, type, f0, f1, from = 0, skip) {
+export function freeTrack(s, type, f0, f1, from = 0, skip, plan = []) {
   const list = tracksOf(s, type);
-  for (let i = from; i < list.length; i++) if (!list[i].lock && free(list[i], f0, f1, skip)) return list[i];
+  for (let i = from; i < list.length; i++) if (!list[i].lock && free(list[i], f0, f1, skip) && !taken(plan, list[i], f0, f1)) return list[i];
   return ensureTrack(s, type, list.length);
 }
 
@@ -295,7 +298,11 @@ export function place(s, list, mode = 'over') {
     const f0 = Math.min(...list.map((x) => x.c.f)), f1 = Math.max(...list.map((x) => endOf(x.c)));
     openUp(s, f0, f1 - f0, new Set(list.map((x) => x.t.id)));
   }
-  for (const { c, t } of list) { if (mode === 'over') clear(s, t, c.f, endOf(c), keep); t.clips.push(c); order(t); }
+  const was = new Map(), sets = new Map();
+  for (const { c, t } of list) { if (mode === 'over') clear(s, t, c.f, endOf(c), keep, was); t.clips.push(c); order(t); }
+  // 映像と音声を一緒に上書きしたら、後ろ側に残った映像と音声どうしを、新しい組にする
+  for (const [r, link] of was) if (link) { const k = `${link}@${r.f}`; (sets.get(k) || sets.set(k, []).get(k)).push(r); }
+  for (const l of sets.values()) if (l.length > 1) { const k = uid(); for (const r of l) r.link = k; }
   return list.map((x) => x.c.id);
 }
 
@@ -308,7 +315,7 @@ export function insertClips(s, clips, f, { mode = 'over', tv = s.tv, ta = s.ta, 
   for (const c of clips) {
     const type = typeOf(c.kind), at = f + c.f;
     let t = s.tracks.find((x) => x.id === (type === 'v' ? tv : type === 'a' ? ta : null)) || tracksOf(s, type)[0] || addTrack(s, type);
-    if (t.lock || (avoid && !free(t, at, at + c.n))) t = freeTrack(s, type, at, at + c.n, Math.max(0, tracksOf(s, type).indexOf(t)));
+    if (t.lock || (avoid && (!free(t, at, at + c.n) || taken(list, t, at, at + c.n)))) t = freeTrack(s, type, at, at + c.n, Math.max(0, tracksOf(s, type).indexOf(t)), undefined, list);
     list.push({ c: { ...c, f: at }, t });
   }
   return place(s, list, mode);
@@ -650,9 +657,11 @@ export function paste(s, clip, f, { mode = 'over', avoid = false } = {}) {
     if (k !== 1) scaleKeys(o, k, 0);
     return { c: o, type, i: Math.max(0, base[type]) + i, row: i };
   });
+  const plan = []; // 先に置き場所の決まったもの。一緒に貼るものどうしが、同じトラックで重ならないように
   for (const x of list) {
-    x.t = ensureTrack(s, x.type, x.i);
-    if (x.t.lock || (avoid && !free(x.t, x.c.f, endOf(x.c)))) x.t = freeTrack(s, x.type, x.c.f, endOf(x.c), x.i);
+    const t = ensureTrack(s, x.type, x.i), e = endOf(x.c);
+    x.t = t.lock || (avoid && (!free(t, x.c.f, e) || taken(plan, t, x.c.f, e))) ? freeTrack(s, x.type, x.c.f, e, x.i, undefined, plan) : t;
+    plan.push(x);
   }
   for (const { c } of list) for (const e of c.fx || []) { const up = e.type === 'matte' && list.find((x) => x.type === 'v' && x.row === clip.shapes?.[e.p.track]); if (up) e.p.track = up.t.id; }
   return place(s, list, mode);
