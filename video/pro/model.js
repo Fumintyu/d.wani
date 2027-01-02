@@ -28,7 +28,7 @@ export const nearestSize = (w, h) => SIZES.slice(0, 3).reduce((a, b) =>
 const BASE = { f: 0, n: 1, z: 0, off: false, label: '', name: '', link: null, grp: null, k: {} };
 const SRC = { in: 0, speed: 1, rev: false, ramp: null };
 export const VIS = {
-  fit: 'contain', back: '', x: 0, y: 0, uni: true, sx: 100, sy: 100, rot: 0, ax: 0, ay: 0, op: 100, blend: 'normal',
+  fit: 'contain', back: '', x: 0, y: 0, uni: true, sx: 100, sy: 100, rot: 0, ax: 0, ay: 0, op: 100, blend: 'normal', mb: 0,
   flipH: false, flipV: false, crop: { l: 0, t: 0, r: 0, b: 0, f: 0 }, masks: [], fx: [], ti: null, to: null, ai: null, ao: null, al: null,
 };
 export const SND = { vol: 0, pan: 0, pitch: true, ch: 'st', fi: 0, fo: 0, afx: [], ti: null, to: null };
