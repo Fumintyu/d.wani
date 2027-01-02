@@ -37,9 +37,9 @@ export const SND = { vol: 0, pan: 0, pitch: true, ch: 'st', fi: 0, fo: 0, afx: [
 export const TEXT = {
   s: '', emoji: false, font: 'gothic', size: 8, wrap: 90, align: 'center', vert: false, ls: 0, lh: 130, italic: false, under: false,
   color: '#ffffff', color2: '', ga: 90, l1: '#000000', l1w: 0, l2: '#ffffff', l2w: 0,
-  sh: 0, shc: '#000000', sha: 90, shd: 5, shb: 16, bg: '', bgo: 85, bgr: 20, bgx: 38, bgy: 20,
+  sh: 0, shc: '#000000', sha: 90, shd: 5, shb: 16, bg: '', bgo: 85, bgr: 20, bgx: 38, bgy: 20, bgl: false, runs: [],
 };
-export const SHAPE = { type: 'rect', w: 40, h: 40, r: 0, pts: 5, inner: 50, fill: '#4db077', fill2: '', ga: 90, fo: 100, line: '#ffffff', lw: 0, sh: 0, shc: '#000000', sha: 90, shd: 2, shb: 4 };
+export const SHAPE = { type: 'rect', w: 40, h: 40, r: 0, pts: 5, inner: 50, fill: '#4db077', fill2: '', ga: 90, fo: 100, line: '#ffffff', lw: 0, sh: 0, shc: '#000000', sha: 90, shd: 2, shb: 4, dash: false, open: false, path: [] };
 
 export const KINDS = {
   video: { ...SRC, ...VIS }, image: { ...VIS }, seq: { ...SRC, ...VIS }, audio: { ...SRC, ...SND },
