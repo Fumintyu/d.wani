@@ -421,6 +421,22 @@ export class Mixer {
 
 // ---- まとめて調べる --------------------------------------------------------
 
+/** クリップの音を、12kHz・モノラルで取り出す */
+export async function mono(env, c, fps, tick) {
+  const n = Math.round((c.n / fps) * RATE), out = new Float32Array(Math.floor(n / 4)), K = 15, fir = Float64Array.from({ length: K * 2 + 1 }, (_, i) => { const t = i - K, w = 0.5 + 0.5 * Math.cos((Math.PI * t) / (K + 1)); return (t ? Math.sin(Math.PI * t * 0.22) / (Math.PI * t) : 0.22) * w; }), snd = openSound(env, c, 0);
+  let tail = new Float32Array(K * 2), w = 0;
+  try {
+    for (let at = 0; at < n;) {
+      const k = Math.min(RATE, n - at), [l, r] = await snd.pull(k), x = new Float32Array(tail.length + k);
+      x.set(tail); for (let i = 0; i < k; i++) x[tail.length + i] = (l[i] + r[i]) * 0.5;
+      for (; w * 4 < at + k - K && w < out.length; w++) { const o = w * 4 - at + K * 2; if (o - K < 0) continue; let v = 0; for (let j = -K; j <= K; j++) v += fir[j + K] * (x[o + j] || 0); out[w] = v; }
+      tail = x.slice(x.length - K * 2); at += k;
+      await tick?.(at / n);
+    }
+  } finally { snd.close(); }
+  return out;
+}
+
 /** from〜to コマの音の大きさを測る。{ lufs, peak（dB）, short（いちばん大きい3秒） } */
 export async function measure({ p, s, media, from = 0, to, signal, onProgress }) {
   const k = RATE / exact(s.fps), a = Math.round(from * k), b = Math.round(to * k), mixer = new Mixer({ p, s, media, pos: a, inner: true }), loud = new Loudness();

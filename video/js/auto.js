@@ -3,13 +3,14 @@
 
 import { beatsOf, Differ, cutsOf, guessLevel, matchOf, offsetOf, onsets, quiet, shapeOf, spoken, thin } from './analyze.js';
 import { reframe, stabilize, track } from './auto-pic.js';
-import { openSound } from './audio.js';
+import { mono } from './audio.js';
 import { board, heard, Job, knob, line, looks } from './job.js';
 import { CAP_STYLE, isVisual, lengthOf, newClip, seqOf, srcAt } from './model.js';
 import * as O from './ops.js';
 import { PEAKS } from './media.js';
 import { bakeDialog } from './bake.js';
 import { proxies } from './proxy.js';
+import { remix, songOf } from './remix.js';
 import { canHear, transcribe } from './speech.js';
 import { prefs } from './store.js';
 import { exact, nearFrame, timecode } from './time.js';
@@ -27,7 +28,7 @@ const secs = (x) => (x < 60 ? `${x.toFixed(1)}秒` : `${Math.floor(x / 60)}分${
 /** 自動処理を始める */
 export function runAuto(A, kind, o = {}) {
   if (document.querySelector('dialog[open]')) return undefined;
-  return { silence, scenes, beats, duck, caps, sync, track, stab: stabilize, reframe, proxy: proxies, bake: bakeDialog }[kind]?.(A, o || {});
+  return { silence, scenes, beats, remix: fitSong, duck, caps, sync, track, stab: stabilize, reframe, proxy: proxies, bake: bakeDialog }[kind]?.(A, o || {});
 }
 
 // ---- 音の大きさ ------------------------------------------------------------
@@ -169,32 +170,30 @@ async function scenes(A) {
 
 // ---- 拍 --------------------------------------------------------------------
 
-/** クリップの音を、12kHz・モノラルで取り出す */
-async function mono(A, c, tick) {
-  const n = Math.round((c.n / exact(A.s.fps)) * RATE), out = new Float32Array(Math.floor(n / 4)), K = 15, fir = Float64Array.from({ length: K * 2 + 1 }, (_, i) => { const t = i - K, w = 0.5 + 0.5 * Math.cos((Math.PI * t) / (K + 1)); return (t ? Math.sin(Math.PI * t * 0.22) / (Math.PI * t) : 0.22) * w; }), snd = openSound({ p: A.p, media: A.store.media }, c, 0);
-  let tail = new Float32Array(K * 2), w = 0;
-  try {
-    for (let at = 0; at < n;) {
-      const k = Math.min(RATE, n - at), [l, r] = await snd.pull(k), x = new Float32Array(tail.length + k);
-      x.set(tail); for (let i = 0; i < k; i++) x[tail.length + i] = (l[i] + r[i]) * 0.5;
-      for (; w * 4 < at + k - K && w < out.length; w++) { const o = w * 4 - at + K * 2; if (o - K < 0) continue; let v = 0; for (let j = -K; j <= K; j++) v += fir[j + K] * (x[o + j] || 0); out[w] = v; }
-      tail = x.slice(x.length - K * 2); at += k;
-      await tick((at / n) * 0.7);
-    }
-  } finally { snd.close(); }
-  return out;
+/** 音楽らしいクリップの並び（えらんだもの、音楽のトラック、長いもの、の順） */
+function songs(A) {
+  const l = soundTracks(A).flatMap((t) => t.clips.map((c) => ({ c, t, name: `${t.name}：${c.name || '音'}` }))), sel = A.store.clips.find((c) => c.kind === 'audio');
+  const first = sel || [...l].sort((a, b) => (roleOf(A, b.t) === 'music') - (roleOf(A, a.t) === 'music') || b.c.n - a.c.n)[0]?.c;
+  return { l, first };
+}
+/** 音楽の長さを合わせる。前につないだ曲は、まとめて1つとして出す */
+function fitSong(A) {
+  const { l, first } = songs(A), seen = new Set();
+  if (!first) { toast('音楽を、音声トラックに置いてください。'); return undefined; }
+  if (O.find(A.s, first.id).t.lock) { toast('トラックに鍵がかかっています。'); return undefined; }
+  return remix(A, l.filter(({ c, t }) => { if (t.lock || seen.has(c.id)) return false; for (const x of songOf(A.s, c)) seen.add(x.id); return true; }), first);
 }
 
 async function beats(A) {
-  const { s, store } = A, fps = exact(s.fps), all = soundTracks(A).flatMap((t) => t.clips.map((c) => ({ c, t }))), sel = store.clips.find((c) => c.kind === 'audio');
-  if (!all.length) { toast('音楽を、音声トラックに置いてください。'); return; }
-  const best = sel || [...all].sort((a, b) => (roleOf(A, b.t) === 'music') - (roleOf(A, a.t) === 'music') || b.c.n - a.c.n)[0].c, pics = [...store.clips.filter(isVisual)].sort((a, b) => a.f - b.f);
+  const { s, store } = A, fps = exact(s.fps), { l: all, first: best } = songs(A);
+  if (!best) { toast('音楽を、音声トラックに置いてください。'); return; }
+  const pics = [...store.clips.filter(isVisual)].sort((a, b) => a.f - b.f);
   let c = best, x = null, r = null, every = 1, phase = 0, how = pics.length > 1 ? 'fit' : 'mark', len = 2, ctx = null;
   const hush = () => { ctx?.close(); ctx = null; }, job = new Job(A, '音楽の拍を見つける', { onclose: hush }), map = new Map();
   const look = async () => {
     const hit = map.get(c.id);
     if (hit) { ({ x, r } = hit); return true; }
-    return job.run('拍をさがしています…', async (tick) => { x = await mono(A, c, tick); const o = await onsets(x, 12000, (k) => tick(0.7 + k * 0.28)); r = { ...beatsOf(o), o }; map.set(c.id, { x, r }); return true; });
+    return job.run('拍をさがしています…', async (tick) => { x = await mono({ p: A.p, media: A.store.media }, c, fps, (k) => tick(k * 0.7)); const o = await onsets(x, 12000, (k) => tick(0.7 + k * 0.28)); r = { ...beatsOf(o), o }; map.set(c.id, { x, r }); return true; });
   };
   const at = (t) => c.f + Math.round(t * fps), list = (n = every) => { const f = []; r.beats.forEach((t, i) => { if ((((i - r.down - phase) % n) + n) % n === 0) { const y = at(t); if (y >= c.f && y < O.endOf(c)) f.push(y); } }); return f; };
   /** 強い所の 8 秒を、拍のしるしの音を重ねて鳴らす */
@@ -220,7 +219,7 @@ async function beats(A) {
     });
     const upd = () => { const n = list(how === 'fit' ? len : every).length; info.textContent = !r.bpm ? 'はっきりした拍が見つかりませんでした。' : how === 'mark' ? `1分間に ${r.bpm.toFixed(1)} 拍。マーカーを ${n} 個打ちます。` : `1分間に ${r.bpm.toFixed(1)} 拍。${pics.length}個のクリップを、${len}拍（${((60 / r.bpm) * len).toFixed(2)}秒）ずつにします。`; job.ok.disabled = !r.bpm; job.ok.lastChild.textContent = how === 'mark' ? 'マーカーを打つ' : '拍に合わせる'; fitRow.hidden = how !== 'fit'; markRow.hidden = how === 'fit'; g.sync(); };
     const N = [[1, '毎拍'], [2, '2拍'], [4, '4拍'], [8, '8拍'], [16, '16拍']], fitRow = line('1つのクリップの長さ', segment({ label: '1つのクリップの長さ', items: N.map(([v, n]) => [v, n === '毎拍' ? '1拍' : n]), get: () => len, set: (v) => { len = v; phase = 0; upd(); } })), markRow = line('打つ間隔', segment({ label: '打つ間隔', items: N, get: () => every, set: (v) => { every = v; phase = 0; upd(); } }));
-    job.fill(all.length > 1 && line('調べる音楽', select({ label: '調べる音楽', items: all.map((y) => [y.c.id, `${y.t.name}：${y.c.name || '音'}`]), get: () => c.id, set: (v) => { c = all.find((y) => y.c.id === v).c; hush(); show(); } })), g,
+    job.fill(all.length > 1 && line('調べる音楽', select({ label: '調べる音楽', items: all.map((y) => [y.c.id, y.name]), get: () => c.id, set: (v) => { c = all.find((y) => y.c.id === v).c; hush(); show(); } })), g,
       pics.length > 1 && line('すること', segment({ label: 'すること', items: [['fit', '選んだ写真・動画を拍で切りかえる'], ['mark', 'マーカーを打つ']], get: () => how, set: (v) => { how = v; upd(); } })), fitRow, markRow,
       line('しるしの位置', btn('prevE', '1拍前', () => { phase--; upd(); }, { class: 'tiny' }), btn('nextE', '1拍後ろ', () => { phase++; upd(); }, { class: 'tiny' }), btn('play', '聞いてみる', listen, { class: 'tiny' })), info,
       job.foot('マーカーを打つ', () => (how === 'mark' ? mark() : fit()), { icon: 'beat' }));
